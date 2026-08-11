@@ -1,0 +1,86 @@
+@import "tailwindcss";
+
+html {
+  color-scheme: dark;
+}
+
+body {
+  @apply bg-slate-950 font-sans antialiased;
+  user-select: none;
+}
+
+/* ── Tarjetas de acción ─────────────────────────── */
+.action-card {
+  @apply flex flex-col items-start gap-1 rounded-xl border bg-slate-900/70 p-5 text-left transition-all duration-200 hover:bg-slate-900;
+}
+
+.icon-box {
+  @apply mb-4 flex h-12 w-12 items-center justify-center rounded-xl transition-colors;
+}
+
+.action-title {
+  @apply text-base font-semibold text-white;
+}
+
+.action-desc {
+  @apply text-xs leading-snug text-slate-400;
+}
+
+/* ── Consola ────────────────────────────────────── */
+.console-body {
+  scrollbar-width: thin;
+  scrollbar-color: #334155 transparent;
+}
+
+.console-body::-webkit-scrollbar {
+  width: 8px;
+}
+
+.console-body::-webkit-scrollbar-thumb {
+  background: #334155;
+  border-radius: 8px;
+}
+
+.console-body::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.log-line {
+  display: flex;
+  gap: 10px;
+  padding: 1px 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  animation: fadein 120ms ease-out;
+}
+
+.log-ts {
+  flex-shrink: 0;
+  color: #64748b;
+}
+
+.log-info { color: #cbd5e1; }
+.log-warn { color: #fbbf24; }
+.log-cmd  { color: #22d3ee; font-weight: 600; }
+.log-out  { color: #94a3b8; }
+.log-success { color: #34d399; font-weight: 600; }
+.log-error { color: #f87171; font-weight: 600; }
+
+@keyframes fadein {
+  from { opacity: 0; transform: translateY(2px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+/* ── Modal ──────────────────────────────────────── */
+.modal {
+  @apply fixed inset-0 z-50 hidden items-center justify-center bg-black/70 p-4 backdrop-blur-sm;
+}
+
+.modal.show {
+  @apply flex;
+}
+
+.modal-card {
+  @apply w-full max-w-md rounded-2xl border border-slate-700 bg-slate-900 p-6 shadow-2xl;
+  animation: fadein 150ms ease-out;
+}

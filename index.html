@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="es" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>NetFix — Restablecer red</title>
+  </head>
+  <body>
+    <div id="app" class="flex min-h-screen flex-col bg-slate-950 text-slate-200">
+      <header class="border-b border-slate-800/80 bg-slate-950/80 px-6 py-5">
+        <div class="mx-auto flex max-w-4xl items-center justify-between gap-4">
+          <div class="flex items-center gap-3">
+            <svg class="h-9 w-9" viewBox="0 0 24 24" fill="none" stroke="#22d3ee" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="5" r="2.4" />
+              <circle cx="5" cy="19" r="2.4" />
+              <circle cx="19" cy="19" r="2.4" />
+              <path d="M12 7.4v3.1M5 16.6v-2.1M19 16.6v-2.1M12 10.5 5.6 16.4M12 10.5l6.4 5.9" />
+              <circle cx="12" cy="17" r="1.9" />
+            </svg>
+            <div>
+              <h1 class="text-xl font-bold tracking-tight text-white">NetFix</h1>
+              <p class="text-xs text-slate-400">Diagnóstico y reinicio de conexiones de red</p>
+            </div>
+          </div>
+          <span id="os-chip" class="rounded-full border border-slate-700 bg-slate-900 px-3 py-1 text-xs font-medium text-slate-300">
+            Detectando sistema…
+          </span>
+        </div>
+      </header>
+
+      <main class="mx-auto w-full max-w-4xl flex-1 px-6 py-6">
+        <section id="actions" class="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <button id="btn-renew" data-action="renew_ip" class="action-card group border-emerald-500/30 hover:border-emerald-400/70 hover:shadow-[0_0_30px_-8px_rgba(52,211,153,0.45)]">
+            <span class="icon-box bg-emerald-500/10 text-emerald-400 group-hover:bg-emerald-500/20">
+              <svg class="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 12a9 9 0 1 1-2.6-6.3" />
+                <path d="M21 3v6h-6" />
+              </svg>
+            </span>
+            <span class="action-title">Renovar IP</span>
+            <span class="action-desc">Libera y solicita una nueva dirección IP</span>
+          </button>
+
+          <button id="btn-flush" data-action="flush_dns" class="action-card group border-sky-500/30 hover:border-sky-400/70 hover:shadow-[0_0_30px_-8px_rgba(56,189,248,0.45)]">
+            <span class="icon-box bg-sky-500/10 text-sky-400 group-hover:bg-sky-500/20">
+              <svg class="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 6h13M3 12h10M3 18h7" />
+                <path d="m17 8 4 4m0-4-4 4" />
+              </svg>
+            </span>
+            <span class="action-title">Limpiar DNS (Flush)</span>
+            <span class="action-desc">Vacía la caché de resolución DNS</span>
+          </button>
+
+          <button id="btn-deep" data-action="deep_reset" class="action-card group border-amber-500/30 hover:border-amber-400/70 hover:shadow-[0_0_30px_-8px_rgba(251,191,36,0.45)]">
+            <span class="icon-box bg-amber-500/10 text-amber-400 group-hover:bg-amber-500/20">
+              <svg class="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M20 11a8 8 0 1 0-2.3 5.7" />
+                <path d="M20 4v7h-7" />
+              </svg>
+            </span>
+            <span class="action-title">Reseteo Profundo de Red</span>
+            <span class="action-desc">Restablece la pila de red por completo</span>
+          </button>
+        </section>
+
+        <div id="status-banner" class="mt-5 hidden items-center gap-3 rounded-xl border px-4 py-3 text-sm"></div>
+
+        <section class="mt-5 overflow-hidden rounded-xl border border-slate-800 bg-[#0a0f1a]">
+          <div class="flex items-center justify-between border-b border-slate-800 bg-slate-900/60 px-4 py-2.5">
+            <div class="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
+              <span class="h-2 w-2 rounded-full bg-emerald-400"></span>
+              Consola de registro
+            </div>
+            <button id="btn-clear" class="rounded-md border border-slate-700 px-2 py-1 text-xs text-slate-400 transition hover:border-slate-500 hover:text-slate-200">
+              Limpiar
+            </button>
+          </div>
+          <div id="log" class="console-body h-64 overflow-y-auto px-4 py-3 font-mono text-[13px] leading-relaxed"></div>
+        </section>
+      </main>
+
+      <footer class="border-t border-slate-800/80 px-6 py-3 text-center text-xs text-slate-500">
+        NetFix · Código abierto (MIT) · 100 % local — no envía datos a ningún servidor
+      </footer>
+    </div>
+
+    <div id="modal" class="modal">
+      <div class="modal-card">
+        <h2 id="modal-title" class="text-lg font-semibold text-white"></h2>
+        <p id="modal-text" class="mt-2 text-sm text-slate-300"></p>
+        <div class="mt-6 flex justify-end gap-3">
+          <button id="modal-cancel" class="rounded-lg border border-slate-700 px-4 py-2 text-sm text-slate-300 transition hover:bg-slate-800">Cancelar</button>
+          <button id="modal-ok" class="rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-950 transition hover:bg-emerald-400">Continuar</button>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
