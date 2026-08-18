@@ -1,11 +1,37 @@
+mod diag;
+mod history;
+mod monitor;
 mod net_ops;
+mod qos;
 
-use net_ops::{get_os_info, net_action};
+use diag::{dns_lookup, get_network_info, ping_host, trace_route};
+use history::{browser_history, delete_browser_history, get_browsers, get_dns_cache};
+use monitor::{kill_app, start_monitor, stop_monitor, MonitorState};
+use net_ops::{clear_dns_cache, get_os_info, net_action};
+use qos::{apply_priority, clear_priority};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![net_action, get_os_info])
+        .manage(MonitorState::default())
+        .invoke_handler(tauri::generate_handler![
+            net_action,
+            get_os_info,
+            clear_dns_cache,
+            get_network_info,
+            ping_host,
+            trace_route,
+            dns_lookup,
+            start_monitor,
+            stop_monitor,
+            kill_app,
+            get_dns_cache,
+            get_browsers,
+            browser_history,
+            delete_browser_history,
+            apply_priority,
+            clear_priority
+        ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

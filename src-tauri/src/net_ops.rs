@@ -261,7 +261,7 @@ fn plan(os: RunningOs, action: Action, iface: &str) -> Vec<Step> {
 
 // ────────────────────────────────────────────── Logging ────
 
-fn log(app: &AppHandle, level: &str, message: impl Into<String>) {
+pub(crate) fn log(app: &AppHandle, level: &str, message: impl Into<String>) {
     let _ = app.emit(
         "log",
         LogEvent {
@@ -282,7 +282,7 @@ fn log_output(app: &AppHandle, output: &str) {
 
 // ────────────────────────────────────────────── Primitivas de proceso ────
 
-fn temp_path(prefix: &str, ext: &str) -> PathBuf {
+pub(crate) fn temp_path(prefix: &str, ext: &str) -> PathBuf {
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
@@ -290,7 +290,7 @@ fn temp_path(prefix: &str, ext: &str) -> PathBuf {
     env::temp_dir().join(format!("{prefix}_{}_{nanos:x}.{ext}", std::process::id()))
 }
 
-fn wait_with_timeout(child: &mut Child, secs: u64) -> Option<i32> {
+pub(crate) fn wait_with_timeout(child: &mut Child, secs: u64) -> Option<i32> {
     let start = Instant::now();
     loop {
         if let Some(status) = child.try_wait().unwrap_or(None) {
@@ -306,7 +306,7 @@ fn wait_with_timeout(child: &mut Child, secs: u64) -> Option<i32> {
 }
 
 /// Lanza un proceso con stdout+stderr redirigidos a un archivo temporal.
-fn spawn_capture(parts: &[String], out_file: &Path) -> Result<Child, String> {
+pub(crate) fn spawn_capture(parts: &[String], out_file: &Path) -> Result<Child, String> {
     let stdout_file = File::create(out_file)
         .map_err(|e| format!("No se pudo crear el archivo de salida: {e}"))?;
     let stderr_file = OpenOptions::new()
@@ -329,14 +329,14 @@ fn spawn_capture(parts: &[String], out_file: &Path) -> Result<Child, String> {
         .map_err(|e| format!("No se pudo iniciar '{}': {e}", parts[0]))
 }
 
-fn finish_capture(mut child: Child) -> Result<i32, String> {
+pub(crate) fn finish_capture(mut child: Child) -> Result<i32, String> {
     match wait_with_timeout(&mut child, CMD_TIMEOUT_SECS) {
         Some(code) => Ok(code),
         None => Err(format!("El comando agotó el tiempo límite ({CMD_TIMEOUT_SECS} s).")),
     }
 }
 
-fn read_output_file(out_file: &Path) -> String {
+pub(crate) fn read_output_file(out_file: &Path) -> String {
     let mut buf = String::new();
     if let Ok(mut f) = File::open(out_file) {
         use std::io::Read;
@@ -356,7 +356,7 @@ fn run_direct(app: &AppHandle, parts: &[String], out_file: &Path) -> Result<i32,
 }
 
 /// Ejecuta sin registrar nada (para comandos internos, ej. detección de interfaz).
-fn run_capture_silent(parts: &[&str], out_file: &Path) -> Result<i32, String> {
+pub(crate) fn run_capture_silent(parts: &[&str], out_file: &Path) -> Result<i32, String> {
     let parts: Vec<String> = parts.iter().map(|s| s.to_string()).collect();
     let child = spawn_capture(&parts, out_file)?;
     finish_capture(child)
@@ -640,12 +640,12 @@ pub fn get_os_info() -> OsInfo {
     OsInfo { name, detail }
 }
 
-#[tauri::command]
-pub fn net_action(app: AppHandle, action: Action) -> Result<Summary, String> {
+/// Ejecuta una acción completa (plan de pasos) emitiendo logs a la UI.
+pub fn run_action(app: &AppHandle, action: Action) -> Result<Summary, String> {
     let os = RunningOs::detect();
     if matches!(os, RunningOs::Other) {
         log(
-            &app,
+            app,
             "error",
             "Sistema operativo no soportado. NetFix funciona en Windows, macOS y Linux.",
         );
@@ -661,7 +661,7 @@ pub fn net_action(app: AppHandle, action: Action) -> Result<Summary, String> {
     let start = Instant::now();
 
     log(
-        &app,
+        app,
         "info",
         format!("=== {} · ejecutándose en {} ===", action.label(), os.display()),
     );
@@ -670,16 +670,16 @@ pub fn net_action(app: AppHandle, action: Action) -> Result<Summary, String> {
     let mut steps_failed = 0usize;
 
     for (i, step) in steps.iter().enumerate() {
-        log(&app, "info", format!("[{}/{}] {}", i + 1, steps.len(), step.title));
-        match execute(&app, os, step) {
+        log(app, "info", format!("[{}/{}] {}", i + 1, steps.len(), step.title));
+        match execute(app, os, step) {
             Ok(()) => {
                 steps_ok += 1;
-                log(&app, "success", format!("✓ {}. OK", step.title));
+                log(app, "success", format!("✓ {}. OK", step.title));
             }
             Err(e) => {
                 steps_failed += 1;
-                log(&app, "error", format!("✗ {}. {e}", step.title));
-                log(&app, "error", "Se detiene la ejecución de los pasos restantes.");
+                log(app, "error", format!("✗ {}. {e}", step.title));
+                log(app, "error", "Se detiene la ejecución de los pasos restantes.");
                 break;
             }
         }
@@ -689,17 +689,17 @@ pub fn net_action(app: AppHandle, action: Action) -> Result<Summary, String> {
     }
 
     if steps_failed == 0 {
-        log(&app, "success", "Operación completada con éxito.");
+        log(app, "success", "Operación completada con éxito.");
         if os == RunningOs::Windows && matches!(action, Action::DeepReset) {
             log(
-                &app,
+                app,
                 "info",
                 "Consejo: reinicia el equipo para que los cambios de Winsock/TCP/IP se apliquen por completo.",
             );
         }
     } else {
         log(
-            &app,
+            app,
             "error",
             "Operación finalizada con errores. Revisa la consola para más detalles.",
         );
@@ -712,4 +712,15 @@ pub fn net_action(app: AppHandle, action: Action) -> Result<Summary, String> {
         steps_failed,
         elapsed_ms: start.elapsed().as_millis(),
     })
+}
+
+#[tauri::command]
+pub fn net_action(app: AppHandle, action: Action) -> Result<Summary, String> {
+    run_action(&app, action)
+}
+
+#[tauri::command]
+pub fn clear_dns_cache(app: AppHandle) -> Result<Summary, String> {
+    log(&app, "info", "=== Limpiar caché DNS ===");
+    run_action(&app, Action::FlushDns)
 }

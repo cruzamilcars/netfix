@@ -1,0 +1,414 @@
+//! Monitor de tráfico de red en vivo: qué aplicaciones consumen la red,
+//! hacia dónde van sus conexiones y totales de interfaz.
+
+use std::fs;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::thread;
+use std::time::Duration;
+
+use serde::Serialize;
+use tauri::{AppHandle, Emitter, State};
+
+use crate::net_ops::{
+    read_output_file, run_capture_silent, spawn_capture, temp_path, RunningOs,
+};
+
+pub struct MonitorState(pub Arc<AtomicBool>);
+
+impl Default for MonitorState {
+    fn default() -> Self {
+        MonitorState(Arc::new(AtomicBool::new(false)))
+    }
+}
+
+const POLL_INTERVAL_MS: u64 = 1600;
+
+#[derive(Clone, Serialize)]
+pub struct AppTraffic {
+    pub pid: u32,
+    pub name: String,
+    pub connections: u32,
+    pub remote: String,
+    pub rx: u64,
+    pub tx: u64,
+}
+
+#[derive(Clone, Serialize)]
+pub struct TrafficSnapshot {
+    pub apps: Vec<AppTraffic>,
+    pub total_rx: u64,
+    pub total_tx: u64,
+}
+
+#[derive(Clone, Serialize)]
+struct LogEvent {
+    level: String,
+    message: String,
+}
+
+fn log(app: &AppHandle, level: &str, message: impl Into<String>) {
+    let _ = app.emit(
+        "log",
+        LogEvent {
+            level: level.to_string(),
+            message: message.into(),
+        },
+    );
+}
+
+// ────────────────────────────── Windows ────
+
+fn windows_snapshot_script() -> String {
+    r#"
+$ErrorActionPreference = 'SilentlyContinue'
+$conns = Get-NetTCPConnection | Where-Object { $_.State -eq 'Established' -and $_.RemoteAddress -notmatch '^(127\.|::1|0\.0\.0\.0|\[::)' }
+$apps = @()
+$conns | Group-Object OwningProcess | ForEach-Object {
+    $g = $_
+    $proc = Get-Process -Id $g.Name -ErrorAction SilentlyContinue
+    $name = if ($proc) { $proc.ProcessName } else { 'desconocido' }
+    $rem = @()
+    $g.Group | Select-Object -First 6 | ForEach-Object { $rem += ($_.RemoteAddress + ':' + $_.RemotePort) }
+    $apps += [pscustomobject]@{
+        pid         = [int]$g.Name
+        name        = $name
+        connections = $g.Count
+        remote      = ($rem -join ', ')
+    }
+}
+$apps = $apps | Sort-Object connections -Descending | Select-Object -First 20
+$rx = (Get-NetAdapterStatistics -ErrorAction SilentlyContinue | Measure-Object ReceivedBytes -Sum).Sum
+$tx = (Get-NetAdapterStatistics -ErrorAction SilentlyContinue | Measure-Object SentBytes -Sum).Sum
+[pscustomobject]@{
+    apps    = @($apps)
+    total_rx = if ($null -eq $rx) { 0 } else { [long]$rx }
+    total_tx = if ($null -eq $tx) { 0 } else { [long]$tx }
+} | ConvertTo-Json -Compress -Depth 5
+"#
+    .to_string()
+}
+
+fn snapshot_windows() -> Result<TrafficSnapshot, String> {
+    let script = windows_snapshot_script();
+    let ps = temp_path("netfix_mon", "ps1");
+    let mut bytes: Vec<u8> = vec![0xFF, 0xFE];
+    for unit in script.encode_utf16() {
+        bytes.extend_from_slice(&unit.to_le_bytes());
+    }
+    fs::write(&ps, bytes).map_err(|e| e.to_string())?;
+
+    let out = temp_path("netfix_mon_out", "log");
+    let code = run_capture_silent(
+        &[
+            "powershell",
+            "-NoProfile",
+            "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            ps.to_str().unwrap(),
+        ],
+        &out,
+    );
+    let _ = fs::remove_file(&ps);
+    let content = read_output_file(&out);
+
+    if code.is_err() || content.trim().is_empty() {
+        return Ok(TrafficSnapshot {
+            apps: Vec::new(),
+            total_rx: 0,
+            total_tx: 0,
+        });
+    }
+
+    let mut apps = Vec::new();
+    let mut total_rx = 0u64;
+    let mut total_tx = 0u64;
+
+    if let Ok(value) = serde_json::from_str::<serde_json::Value>(&content) {
+        if let Some(arr) = value.get("apps").and_then(|v| v.as_array()) {
+            for item in arr {
+                let num = |k: &str| -> u64 {
+                    item.get(k).and_then(|v| v.as_u64()).unwrap_or(0)
+                };
+                let str_ = |k: &str| -> String {
+                    item.get(k)
+                        .and_then(|v| v.as_str())
+                        .map(|s| s.to_string())
+                        .unwrap_or_default()
+                };
+                apps.push(AppTraffic {
+                    pid: num("pid") as u32,
+                    name: str_("name"),
+                    connections: num("connections") as u32,
+                    remote: str_("remote"),
+                    rx: 0,
+                    tx: 0,
+                });
+            }
+        }
+        total_rx = value.get("total_rx").and_then(|v| v.as_u64()).unwrap_or(0);
+        total_tx = value.get("total_tx").and_then(|v| v.as_u64()).unwrap_or(0);
+    }
+
+    Ok(TrafficSnapshot {
+        apps,
+        total_rx,
+        total_tx,
+    })
+}
+
+// ────────────────────────────── macOS ────
+
+fn snapshot_macos() -> Result<TrafficSnapshot, String> {
+    let out = temp_path("netfix_nettop", "log");
+    let code = run_capture_silent(
+        &["nettop", "-P", "-l", "1", "-n", "20", "-J", "bytes_in,bytes_out", "-d", "-x"],
+        &out,
+    );
+    let content = read_output_file(&out);
+    if code.is_err() {
+        return Err("nettop no está disponible en este macOS.".into());
+    }
+
+    let mut apps = Vec::new();
+    let mut total_rx = 0u64;
+    let mut total_tx = 0u64;
+
+    for line in content.lines() {
+        let t = line.trim();
+        if t.is_empty() || t.contains("bytes_in") || t.contains("process") {
+            continue;
+        }
+        // Formato CSV: <pid> <nombre>,<bytes_in>,<bytes_out>
+        let mut parts = t.split(',');
+        let first = parts.next().unwrap_or("").trim();
+        let rx: u64 = parts.next().unwrap_or("0").trim().parse().unwrap_or(0);
+        let tx: u64 = parts.next().unwrap_or("0").trim().parse().unwrap_or(0);
+
+        let (pid_str, name) = match first.find(char::is_whitespace) {
+            Some(idx) => (&first[..idx], first[idx..].trim().to_string()),
+            None => ("0", first.to_string()),
+        };
+        let pid = pid_str.parse().unwrap_or(0);
+        total_rx += rx;
+        total_tx += tx;
+        apps.push(AppTraffic {
+            pid,
+            name: if name.is_empty() {
+                format!("pid {pid}")
+            } else {
+                name
+            },
+            connections: 0,
+            remote: String::new(),
+            rx,
+            tx,
+        });
+    }
+
+    Ok(TrafficSnapshot {
+        apps,
+        total_rx,
+        total_tx,
+    })
+}
+
+// ────────────────────────────── Linux ────
+
+fn linux_iface_totals() -> (u64, u64) {
+    let mut rx = 0u64;
+    let mut tx = 0u64;
+    if let Ok(content) = fs::read_to_string("/proc/net/dev") {
+        for line in content.lines().skip(2) {
+            if let Some(pos) = line.find(':') {
+                let ifname = line[..pos].trim();
+                if ifname == "lo" {
+                    continue;
+                }
+                let rest: Vec<&str> = line[pos + 1..].split_whitespace().collect();
+                if rest.len() >= 9 {
+                    rx += rest[0].parse::<u64>().unwrap_or(0);
+                    tx += rest[8].parse::<u64>().unwrap_or(0);
+                }
+            }
+        }
+    }
+    (rx, tx)
+}
+
+fn linux_proc_name(pid: u32) -> String {
+    fs::read_to_string(format!("/proc/{pid}/comm"))
+        .map(|s| s.trim().to_string())
+        .unwrap_or_else(|_| format!("pid {pid}"))
+}
+
+fn snapshot_linux() -> Result<TrafficSnapshot, String> {
+    let out = temp_path("netfix_ss", "log");
+    let code = run_capture_silent(&["ss", "-tunap"], &out);
+    let content = read_output_file(&out);
+    if code.is_err() {
+        return Err("ss no está disponible en este sistema.".into());
+    }
+
+    let mut by_pid: Vec<(u32, u32, Vec<String>)> = Vec::new();
+
+    for line in content.lines() {
+        if !line.starts_with("tcp") && !line.starts_with("udp") {
+            continue;
+        }
+        let cols: Vec<&str> = line.split_whitespace().collect();
+        if cols.len() < 6 {
+            continue;
+        }
+        let peer = cols[5].to_string();
+        let remote_ok = !peer.starts_with("127.")
+            && !peer.starts_with("::1")
+            && !peer.starts_with("[::1]")
+            && !peer.starts_with("0.0.0.0")
+            && !peer.starts_with("[::]");
+        let mut pid: Option<u32> = None;
+        if let Some(idx) = line.find("pid=") {
+            let digits: String = line[idx + 4..]
+                .chars()
+                .take_while(|c| c.is_ascii_digit())
+                .collect();
+            pid = digits.parse().ok();
+        }
+        let pid = match pid {
+            Some(p) => p,
+            None => continue,
+        };
+        if let Some(entry) = by_pid.iter_mut().find(|e| e.0 == pid) {
+            entry.1 += 1;
+            if remote_ok && !entry.2.contains(&peer) && entry.2.len() < 6 {
+                entry.2.push(peer);
+            }
+        } else {
+            by_pid.push((
+                pid,
+                1,
+                if remote_ok {
+                    vec![peer]
+                } else {
+                    Vec::new()
+                },
+            ));
+        }
+    }
+
+    by_pid.sort_by(|a, b| b.1.cmp(&a.1));
+    let apps: Vec<AppTraffic> = by_pid
+        .into_iter()
+        .take(20)
+        .map(|(pid, connections, remote)| AppTraffic {
+            pid,
+            name: linux_proc_name(pid),
+            connections,
+            remote: remote.join(", "),
+            rx: 0,
+            tx: 0,
+        })
+        .collect();
+
+    let (total_rx, total_tx) = linux_iface_totals();
+
+    Ok(TrafficSnapshot {
+        apps,
+        total_rx,
+        total_tx,
+    })
+}
+
+// ────────────────────────────── Público ────
+
+pub fn snapshot() -> Result<TrafficSnapshot, String> {
+    match RunningOs::detect() {
+        RunningOs::Windows => snapshot_windows(),
+        RunningOs::Macos => snapshot_macos(),
+        RunningOs::Linux => snapshot_linux(),
+        RunningOs::Other => Err("Sistema operativo no soportado".into()),
+    }
+}
+
+#[tauri::command]
+pub fn start_monitor(
+    app: AppHandle,
+    state: State<'_, MonitorState>,
+) -> Result<(), String> {
+    if state.0.load(Ordering::SeqCst) {
+        return Err("El monitor ya está en ejecución.".into());
+    }
+    state.0.store(true, Ordering::SeqCst);
+    let flag = state.0.clone();
+    let handle = app.clone();
+
+    thread::spawn(move || {
+        while flag.load(Ordering::SeqCst) {
+            match snapshot() {
+                Ok(snap) => {
+                    let _ = handle.emit("traffic", snap);
+                }
+                Err(e) => log(&handle, "error", e),
+            }
+            thread::sleep(Duration::from_millis(POLL_INTERVAL_MS));
+        }
+    });
+
+    log(&app, "info", "Monitor de tráfico iniciado (muestreo cada 1.6 s).");
+    Ok(())
+}
+
+#[tauri::command]
+pub fn stop_monitor(app: AppHandle, state: State<'_, MonitorState>) -> Result<(), String> {
+    if state.0.load(Ordering::SeqCst) {
+        state.0.store(false, Ordering::SeqCst);
+        log(&app, "info", "Monitor de tráfico detenido.");
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn kill_app(app: AppHandle, pid: u32) -> Result<(), String> {
+    let parts: Vec<String> = match RunningOs::detect() {
+        RunningOs::Windows => {
+            let script = format!("Stop-Process -Id {pid} -Force");
+            let ps = temp_path("netfix_kill", "ps1");
+            let mut bytes: Vec<u8> = vec![0xFF, 0xFE];
+            for unit in script.encode_utf16() {
+                bytes.extend_from_slice(&unit.to_le_bytes());
+            }
+            fs::write(&ps, bytes).map_err(|e| e.to_string())?;
+            let mut v = vec![
+                String::from("powershell"),
+                String::from("-NoProfile"),
+                String::from("-NonInteractive"),
+                String::from("-ExecutionPolicy"),
+                String::from("Bypass"),
+                String::from("-File"),
+            ];
+            v.push(ps.display().to_string());
+            v
+        }
+        RunningOs::Macos | RunningOs::Linux => vec![String::from("kill"), String::from("-9"), pid.to_string()],
+        RunningOs::Other => return Err("Sistema operativo no soportado".into()),
+    };
+
+    log(&app, "cmd", format!("> {} (matar)", parts.join(" ")));
+    let out = temp_path("netfix_kill_out", "log");
+    let child = spawn_capture(&parts, &out)?;
+    let code = crate::net_ops::finish_capture(child)?;
+    let output = read_output_file(&out);
+    if !output.trim().is_empty() {
+        log(&app, "out", output.trim().to_string());
+    }
+    if code == 0 {
+        log(&app, "success", format!("Proceso {pid} terminado."));
+        Ok(())
+    } else {
+        Err(format!(
+            "No se pudo terminar el proceso {pid} (código {code}). Puede requerir permisos de administrador."
+        ))
+    }
+}
