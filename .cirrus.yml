@@ -1,0 +1,48 @@
+# Cirrus CI — builds alternativos (gratis para proyectos OSS, incluye macOS).
+# Útil si GitHub Actions está bloqueado por facturación.
+#
+# Activar:
+#   1. Crea un PAT en GitHub → Settings → Developer settings → Personal access
+#      tokens (classic) con scope "repo".
+#   2. Sube el repo a Cirrus CI (cirrus-ci.org con tu cuenta GitHub) y añade el
+#      PAT como secreto con nombre GH_RELEASE_TOKEN (Settings → Secrets).
+#   3. En push de un tag v* se compilan los binarios de macOS y se suben a la
+#      release de GitHub automáticamente.
+
+macos_arm64_task:
+  only_if: $CIRRUS_TAG != ''
+  macos_instance:
+    image: ghcr.io/cirruslabs/macos-sonoma-base:latest
+  env:
+    GH_TOKEN: ENCRYPTED[GH_RELEASE_TOKEN]
+    PATH: $HOME/.cargo/bin:/opt/homebrew/bin:$PATH
+  install_script:
+    - curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+    - rustup target add aarch64-apple-darwin
+    - brew install node
+  build_script:
+    - npm install
+    - npm run tauri build -- --target aarch64-apple-darwin --bundles app,dmg
+  upload_script:
+    - curl -fsSL -o /tmp/gh.tar.gz https://github.com/cli/cli/releases/download/v2.63.2/gh_2.63.2_macOS_arm64.tar.gz
+    - tar -xzf /tmp/gh.tar.gz -C /tmp
+    - /tmp/gh_2.63.2_macOS_arm64/bin/gh release upload "$CIRRUS_TAG" src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg src-tauri/target/aarch64-apple-darwin/release/bundle/macos/*.app
+
+macos_x64_task:
+  only_if: $CIRRUS_TAG != ''
+  macos_instance:
+    image: ghcr.io/cirruslabs/macos-sonoma-base:latest
+  env:
+    GH_TOKEN: ENCRYPTED[GH_RELEASE_TOKEN]
+    PATH: $HOME/.cargo/bin:/opt/homebrew/bin:$PATH
+  install_script:
+    - curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+    - rustup target add x86_64-apple-darwin
+    - brew install node
+  build_script:
+    - npm install
+    - npm run tauri build -- --target x86_64-apple-darwin --bundles app
+  upload_script:
+    - curl -fsSL -o /tmp/gh.tar.gz https://github.com/cli/cli/releases/download/v2.63.2/gh_2.63.2_macOS_amd64.tar.gz
+    - tar -xzf /tmp/gh.tar.gz -C /tmp
+    - /tmp/gh_2.63.2_macOS_amd64/bin/gh release upload "$CIRRUS_TAG" src-tauri/target/x86_64-apple-darwin/release/bundle/macos/*.app
