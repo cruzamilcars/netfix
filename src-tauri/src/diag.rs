@@ -646,3 +646,75 @@ pub fn dns_lookup(app: AppHandle, host: String) -> Result<String, String> {
         Err(e) => Err(e),
     }
 }
+
+// ────────────────────────────── Tests ────
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn extract_ms_formats() {
+        assert_eq!(extract_ms("12ms"), Some(12.0));
+        assert_eq!(extract_ms("12 ms "), Some(12.0));
+        assert_eq!(extract_ms("12,5"), Some(12.5));
+        assert_eq!(extract_ms("12.5 ms"), Some(12.5));
+        assert_eq!(extract_ms("abc"), None);
+        assert_eq!(extract_ms(""), None);
+    }
+
+    #[test]
+    fn parse_ping_spanish_windows() {
+        let out = "\
+Haciendo ping a 142.250.78.14 con 32 bytes de datos:
+Respuesta desde 142.250.78.14: bytes=32 tiempo=25ms TTL=118
+Respuesta desde 142.250.78.14: bytes=32 tiempo=27ms TTL=118
+Respuesta desde 142.250.78.14: bytes=32 tiempo=23ms TTL=118
+Tiempo de espera agotado para esta solicitud.
+Respuesta desde 142.250.78.14: bytes=32 tiempo<1ms TTL=118";
+        let (received, avg) = parse_ping(out);
+        assert_eq!(received, Some(4)); // 3 con tiempo + 1 <1ms (sin ttl en la última? sí tiene TTL)
+        let a = avg.unwrap();
+        assert!((a - 18.833).abs() < 0.1, "avg={a}");
+    }
+
+    #[test]
+    fn parse_ping_english_windows() {
+        let out = "\
+Pinging google.com [142.250.78.14] with 32 bytes of data:
+Reply from 142.250.78.14: bytes=32 time=19ms TTL=118
+Reply from 142.250.78.14: bytes=32 time=21ms TTL=118
+Reply from 142.250.78.14: bytes=32 time=20ms TTL=118
+Reply from 142.250.78.14: bytes=32 time=20ms TTL=118";
+        let (received, avg) = parse_ping(out);
+        assert_eq!(received, Some(4));
+        assert!((avg.unwrap() - 20.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn parse_ping_unix() {
+        let out = "\
+64 bytes from 142.250.78.14: icmp_seq=1 ttl=118 time=10.5 ms
+64 bytes from 142.250.78.14: icmp_seq=2 ttl=118 time=12.5 ms";
+        let (received, avg) = parse_ping(out);
+        assert_eq!(received, Some(2));
+        assert!((avg.unwrap() - 11.5).abs() < 0.01);
+    }
+
+    #[test]
+    fn validate_host_ok() {
+        assert_eq!(validate_host("google.com").unwrap(), "google.com");
+        assert_eq!(validate_host(" 8.8.8.8 ").unwrap(), "8.8.8.8");
+        assert_eq!(validate_host("::1").unwrap(), "::1");
+        assert_eq!(validate_host("mi-servidor.local").unwrap(), "mi-servidor.local");
+    }
+
+    #[test]
+    fn validate_host_rejects_flags_and_garbage() {
+        assert!(validate_host("-v").is_err());
+        assert!(validate_host("").is_err());
+        assert!(validate_host("a b").is_err());
+        assert!(validate_host("hola;rm").is_err());
+        assert!(validate_host(".com").is_err());
+    }
+}

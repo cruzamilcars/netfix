@@ -2,6 +2,19 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
+## [0.2.3] — 2026-08-21
+
+### Corregido
+- **Conversión de fechas del historial**: el formateo usaba el mes donde iban los
+  minutos (`{m}` duplicado) — las horas/minutos de `ultima_visita` salían mal.
+  Detectado por los nuevos tests unitarios.
+
+### Añadido
+- **Instancia única**: abrir NetFix dos veces enfoca la ventana existente
+  (`tauri-plugin-single-instance`).
+- Tests unitarios (9): parseo multiidioma del ping, validación de host,
+  conversiones de época WebKit/Firefox/Safari y algoritmo civil UTC.
+
 ## [0.2.2] — 2026-08-21
 
 ### Corregido
