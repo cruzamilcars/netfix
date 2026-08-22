@@ -39,6 +39,14 @@ pub struct TrafficSnapshot {
     pub apps: Vec<AppTraffic>,
     pub total_rx: u64,
     pub total_tx: u64,
+    pub timestamp_ms: u64,
+}
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64
 }
 
 #[derive(Clone, Serialize)]
@@ -119,6 +127,7 @@ fn snapshot_windows() -> Result<TrafficSnapshot, String> {
             apps: Vec::new(),
             total_rx: 0,
             total_tx: 0,
+            timestamp_ms: now_ms(),
         });
     }
 
@@ -156,6 +165,7 @@ fn snapshot_windows() -> Result<TrafficSnapshot, String> {
         apps,
         total_rx,
         total_tx,
+        timestamp_ms: now_ms(),
     })
 }
 
@@ -212,6 +222,7 @@ fn snapshot_macos() -> Result<TrafficSnapshot, String> {
         apps,
         total_rx,
         total_tx,
+        timestamp_ms: now_ms(),
     })
 }
 
@@ -318,6 +329,7 @@ fn snapshot_linux() -> Result<TrafficSnapshot, String> {
         apps,
         total_rx,
         total_tx,
+        timestamp_ms: now_ms(),
     })
 }
 

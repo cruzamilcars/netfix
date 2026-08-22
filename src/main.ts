@@ -56,6 +56,7 @@ interface TrafficSnapshot {
   apps: AppTraffic[];
   total_rx: number;
   total_tx: number;
+  timestamp_ms: number;
 }
 
 interface DnsEntry {
@@ -107,6 +108,9 @@ let busy = false;
 let pendingAction: Action | null = null;
 let monitorRunning = false;
 let monitorApps: AppTraffic[] = [];
+let monitorTotals: { rx: number; tx: number } | null = null;
+let monitorSpeed: { rx: number; tx: number } | null = null;
+let lastSnap: { rx: number; tx: number; t: number } | null = null;
 
 function stamp(): string {
   return new Date().toLocaleTimeString("es-ES", { hour12: false });
@@ -340,13 +344,23 @@ function fmtBytes(n: number): string {
   return `${n} B`;
 }
 
+function fmtSpeed(n: number): string {
+  return `${fmtBytes(n)}/s`;
+}
+
 function renderMonitor() {
   const body = $("#mon-body") as HTMLTableSectionElement;
   const totals = $("#mon-totals") as HTMLDivElement;
 
   totals.innerHTML = "";
-  if (monitorRunning) {
-    totals.append(cardRow("↓ Total recibido", fmtBytes(0)));
+  if (monitorRunning && monitorTotals) {
+    const rx = document.createElement("span");
+    rx.className = "rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-emerald-300";
+    rx.textContent = `↓ Recibido: ${fmtBytes(monitorTotals.rx)}${monitorSpeed ? ` · ${fmtSpeed(monitorSpeed.rx)}` : ""}`;
+    const tx = document.createElement("span");
+    tx.className = "rounded-lg border border-sky-500/30 bg-sky-500/10 px-3 py-1 text-sky-300";
+    tx.textContent = `↑ Enviado: ${fmtBytes(monitorTotals.tx)}${monitorSpeed ? ` · ${fmtSpeed(monitorSpeed.tx)}` : ""}`;
+    totals.append(rx, tx);
   }
 
   if (!monitorRunning || monitorApps.length === 0) {
@@ -427,6 +441,10 @@ async function stopMonitor() {
   try {
     await invoke("stop_monitor");
     monitorRunning = false;
+    monitorTotals = null;
+    monitorSpeed = null;
+    lastSnap = null;
+    monitorApps = [];
     start.disabled = false;
     stop.disabled = true;
     renderMonitor();
@@ -609,7 +627,17 @@ async function init() {
   });
 
   await listen<TrafficSnapshot>("traffic", (event) => {
-    monitorApps = event.payload.apps;
+    const snap = event.payload;
+    monitorApps = snap.apps;
+    if (lastSnap && snap.timestamp_ms > lastSnap.t) {
+      const dt = (snap.timestamp_ms - lastSnap.t) / 1000;
+      monitorSpeed = {
+        rx: Math.max(0, (snap.total_rx - lastSnap.rx) / dt),
+        tx: Math.max(0, (snap.total_tx - lastSnap.tx) / dt),
+      };
+    }
+    lastSnap = { rx: snap.total_rx, tx: snap.total_tx, t: snap.timestamp_ms };
+    monitorTotals = { rx: snap.total_rx, tx: snap.total_tx };
     renderMonitor();
   });
 

@@ -104,17 +104,10 @@ if [ -d /sys/fs/cgroup/net_cls ]; then
   tc filter add dev "$IFACE" parent 1: protocol ip prio 10 handle 1: cgroup
   echo "ok: cgroup v1"
 else
-  # cgroup v2 — igualamos por inode del cgroup raíz del proceso
-  CG=/sys/fs/cgroup
-  echo "ok: cgroup v2 (filtro por inode)"
-  PID=$(pgrep -x '{proc_name}' | head -n1)
-  if [ -n "$PID" ]; then
-    INO=$(cat /proc/$PID/cgroup | tail -n1)
-    INO_NUM=$(echo "$INO" | sed 's|.*cgroup::||' | awk -F/ '{{print $NF}}')
-    tc filter add dev "$IFACE" parent 1: protocol ip prio 10 handle 0x10 fw classid 1:10
-  else
-    echo "aviso: {proc_name} no se está ejecutando; la prioridad aplica a futuros procesos de la app en cgroup v1 (v2 requiere ajuste manual)" >&2
-  fi
+  # cgroup v2: sin net_cls no se puede clasificar por proceso con tc/cgroup
+  # estándar; dejamos solo el qdisc HTB base (todo el tráfico en clase baja
+  # 1:30) e informamos al usuario.
+  echo "aviso: cgroup v2 detectado — la clasificación por proceso no está soportada; se aplica solo el qdisc base" >&2
 fi
 echo "ok: QoS aplicado en $IFACE para {proc_name}"
 "#,

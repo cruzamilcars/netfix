@@ -50,14 +50,7 @@ pub fn get_dns_cache() -> Result<Vec<DnsEntry>, String> {
             let mut current: Option<DnsEntry> = None;
             for line in content.lines() {
                 let t = line.trim();
-                if t.is_empty() {
-                    continue;
-                }
-                if let Some(rest) = t.strip_prefix("    ") {
-                    if let Some(name) = rest.strip_prefix("Record Name") {
-                        let _ = name;
-                        continue;
-                    }
+                if t.is_empty() || t.starts_with('-') {
                     continue;
                 }
                 if t.starts_with("Record Name") {
