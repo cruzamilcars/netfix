@@ -7,7 +7,7 @@ mod qos;
 use diag::{dns_lookup, get_network_info, ping_host, trace_route};
 use history::{browser_history, delete_browser_history, get_browsers, get_dns_cache};
 use monitor::{kill_app, start_monitor, stop_monitor, MonitorState};
-use net_ops::{clear_dns_cache, get_os_info, net_action};
+use net_ops::{clear_dns_cache, get_os_info, net_action, save_export};
 use qos::{apply_priority, clear_priority};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -18,6 +18,7 @@ pub fn run() {
             net_action,
             get_os_info,
             clear_dns_cache,
+            save_export,
             get_network_info,
             ping_host,
             trace_route,

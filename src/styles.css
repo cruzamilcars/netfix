@@ -68,6 +68,15 @@ body {
   @apply border-rose-500/40 text-rose-400 hover:bg-rose-500/10;
 }
 
+/* ── Tabla del monitor ordenable ────────────────── */
+.th-sort {
+  @apply cursor-pointer select-none transition hover:text-slate-100;
+}
+
+.th-sort.th-active {
+  @apply text-cyan-300;
+}
+
 /* ── Consola ────────────────────────────────────── */
 .console-body {
   scrollbar-width: thin;

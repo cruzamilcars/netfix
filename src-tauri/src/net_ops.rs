@@ -724,3 +724,30 @@ pub fn clear_dns_cache(app: AppHandle) -> Result<Summary, String> {
     log(&app, "info", "=== Limpiar caché DNS ===");
     run_action(&app, Action::FlushDns)
 }
+
+/// Guarda un archivo de exportación (CSV/TXT generado por la UI)
+/// en la carpeta Descargas del usuario y devuelve la ruta completa.
+#[tauri::command]
+pub fn save_export(app: AppHandle, filename: String, contents: String) -> Result<String, String> {
+    let safe: String = filename
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '.' || *c == '_' || *c == '-')
+        .collect();
+    if safe.is_empty() {
+        return Err("Nombre de archivo inválido.".into());
+    }
+    let home = env::var("USERPROFILE")
+        .or_else(|_| env::var("HOME"))
+        .map_err(|_| "No se pudo determinar la carpeta del usuario".to_string())?;
+    let downloads = PathBuf::from(&home).join("Downloads");
+    let dir = if downloads.exists() {
+        downloads
+    } else {
+        PathBuf::from(&home)
+    };
+    let dest = dir.join(&safe);
+    fs::write(&dest, &contents).map_err(|e| format!("No se pudo escribir el archivo: {e}"))?;
+    let shown = dest.display().to_string();
+    log(&app, "success", format!("Exportado a {shown}"));
+    Ok(shown)
+}

@@ -2,6 +2,7 @@
 
 use std::fs;
 use std::io::{BufRead, BufReader};
+use std::path::Path;
 use std::process::{Command, Stdio};
 use std::thread;
 
@@ -367,57 +368,110 @@ pub fn get_network_info() -> Result<NetworkInfo, String> {
     })
 }
 
+// ────────────────────────────── Validación y utilidades ────
+
+/// Valida un host (nombre, IPv4 o IPv6): evita inyección de flags
+/// (p. ej. "-v") y caracteres peligrosos en los comandos.
+fn validate_host(host: &str) -> Result<String, String> {
+    let h = host.trim();
+    if h.is_empty() {
+        return Err("Indica un host válido (p. ej. google.com o 8.8.8.8).".into());
+    }
+    if h.len() > 253 || h.starts_with('-') || h.starts_with('.') {
+        return Err(format!("Host inválido: «{h}»."));
+    }
+    let ok = h
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == ':');
+    if !ok {
+        return Err(format!(
+            "Host inválido: «{h}». Usa letras, números, punto, guion o dos puntos (IPv6)."
+        ));
+    }
+    Ok(h.to_string())
+}
+
+/// Comprueba si un ejecutable existe en el PATH o en rutas estándar de Unix.
+fn bin_exists(name: &str) -> bool {
+    #[cfg(windows)]
+    {
+        let path = std::env::var("PATH").unwrap_or_default();
+        for dir in path.split(';') {
+            let p = Path::new(dir).join(format!("{name}.exe"));
+            if p.exists() {
+                return true;
+            }
+        }
+        false
+    }
+    #[cfg(not(windows))]
+    {
+        for base in ["/usr/bin", "/bin", "/usr/sbin", "/sbin", "/usr/local/bin"] {
+            if Path::new(base).join(name).exists() {
+                return true;
+            }
+        }
+        false
+    }
+}
+
 // ────────────────────────────── Ping ────
 
-fn parse_ping(os: RunningOs, output: &str) -> (Option<u32>, Option<f64>) {
-    let mut received: Option<u32> = None;
-    let mut avg: Option<f64> = None;
-    let mut received_count = 0u32;
+/// Extrae un valor numérico en ms del texto que sigue a '=' o '<'.
+/// Soporta "12ms", "12 ms", "12,5", "<1ms".
+fn extract_ms(after_marker: &str) -> Option<f64> {
+    let t = after_marker.trim();
+    let t = t.strip_prefix('<').unwrap_or(t);
+    let mut num = String::new();
+    for c in t.chars() {
+        if c.is_ascii_digit() || c == ',' || c == '.' {
+            num.push(c);
+        } else if !num.is_empty() {
+            break;
+        }
+    }
+    if num.is_empty() {
+        None
+    } else {
+        num.replace(',', ".").parse::<f64>().ok()
+    }
+}
 
-    match os {
-        RunningOs::Windows => {
-            for line in output.lines() {
-                let lower = line.to_lowercase();
-                if lower.contains("ttl=") {
-                    received_count += 1;
-                }
-                if lower.contains("media =") || lower.contains("promedio =") {
-                    if let Some(idx) = lower.rfind('=') {
-                        avg = lower[idx + 1..]
-                            .trim()
-                            .split_whitespace()
-                            .next()
-                            .and_then(|v| v.replace(',', ".").parse::<f64>().ok());
-                    }
-                }
-            }
+/// Parseo independiente del idioma: cuenta respuestas por "ttl=" y promedia
+/// los tiempos individuales ("time=", "tiempo=", "<1ms").
+fn parse_ping(output: &str) -> (Option<u32>, Option<f64>) {
+    let mut received_count = 0u32;
+    let mut total = 0f64;
+    let mut times = 0u32;
+
+    for raw in output.lines() {
+        let lower = raw.to_lowercase();
+        if lower.contains("ttl=") {
+            received_count += 1;
         }
-        _ => {
-            for line in output.lines() {
-                let lower = line.to_lowercase();
-                if lower.contains("ttl=") || lower.contains("time=") {
-                    received_count += 1;
-                }
-                if lower.starts_with("rtt min/avg/max") || lower.starts_with("round-trip") {
-                    if let Some(open) = lower.find('=') {
-                        let rest = &lower[open + 1..];
-                        let parts: Vec<&str> = rest.split('/').collect();
-                        if parts.len() >= 2 {
-                            avg = parts[1].trim().parse::<f64>().ok();
-                        }
-                    }
-                }
+        // Windows: "Tiempo=12ms" / "Time=12ms"; Linux/macOS: "time=12.3 ms"
+        let marker_pos = lower.find("time=").or_else(|| lower.find("tiempo="));
+        if let Some(pos) = marker_pos {
+            // Busca el '=' real en la línea original (mismo offset que lower)
+            if let Some(v) = extract_ms(&raw[pos + 5..]) {
+                total += v;
+                times += 1;
             }
+        } else if lower.contains("<1ms") || lower.contains("time<1ms") || lower.contains("tiempo<1ms") {
+            total += 0.5;
+            times += 1;
         }
     }
-    if received_count > 0 {
-        received = Some(received_count);
-    }
-    (received, avg)
+
+    (
+        (received_count > 0).then_some(received_count),
+        (times > 0).then_some(total / times as f64),
+    )
 }
 
 #[tauri::command]
 pub fn ping_host(app: AppHandle, host: String) -> Result<PingResult, String> {
+    let host = validate_host(&host)?;
     let os = RunningOs::detect();
     let out = temp_path("netfix_ping", "log");
     let code = match os {
@@ -437,7 +491,7 @@ pub fn ping_host(app: AppHandle, host: String) -> Result<PingResult, String> {
     }
     match code {
         Ok(_) => {
-            let (received, avg) = parse_ping(os, &output);
+            let (received, avg) = parse_ping(&output);
             Ok(PingResult {
                 output,
                 packets_received: received,
@@ -452,6 +506,7 @@ pub fn ping_host(app: AppHandle, host: String) -> Result<PingResult, String> {
 
 #[tauri::command]
 pub fn trace_route(app: AppHandle, host: String) -> Result<String, String> {
+    let host = validate_host(&host)?;
     let os = RunningOs::detect();
     let parts: Vec<String> = match os {
         RunningOs::Windows => vec![
@@ -461,13 +516,32 @@ pub fn trace_route(app: AppHandle, host: String) -> Result<String, String> {
             "20".into(),
             host.clone(),
         ],
-        RunningOs::Macos | RunningOs::Linux => vec![
+        RunningOs::Macos => vec![
             "traceroute".into(),
             "-n".into(),
             "-m".into(),
             "20".into(),
             host.clone(),
         ],
+        RunningOs::Linux => {
+            // traceroute no viene de serie en muchas distros; tracepath sí (iputils)
+            if bin_exists("traceroute") {
+                vec![
+                    "traceroute".into(),
+                    "-n".into(),
+                    "-m".into(),
+                    "20".into(),
+                    host.clone(),
+                ]
+            } else if bin_exists("tracepath") {
+                log(&app, "warn", "traceroute no encontrado; usando tracepath.");
+                vec!["tracepath".into(), "-n".into(), host.clone()]
+            } else {
+                return Err(
+                    "Ni traceroute ni tracepath están instalados. Instala iputils-tracepath o traceroute.".into(),
+                );
+            }
+        }
         RunningOs::Other => return Err("Sistema operativo no soportado".into()),
     };
 
@@ -538,10 +612,29 @@ pub fn trace_route(app: AppHandle, host: String) -> Result<String, String> {
 
 #[tauri::command]
 pub fn dns_lookup(app: AppHandle, host: String) -> Result<String, String> {
+    let host = validate_host(&host)?;
+    let os = RunningOs::detect();
+    let parts: Vec<String> = match os {
+        RunningOs::Windows | RunningOs::Macos => vec!["nslookup".into(), host.clone()],
+        RunningOs::Linux => {
+            // nslookup requiere dnsutils; "host" y getent son alternativas base
+            if bin_exists("nslookup") {
+                vec!["nslookup".into(), host.clone()]
+            } else if bin_exists("host") {
+                log(&app, "warn", "nslookup no encontrado; usando host.");
+                vec!["host".into(), host.clone()]
+            } else {
+                log(&app, "warn", "nslookup/host no encontrados; usando getent.");
+                vec!["getent".into(), "hosts".into(), host.clone()]
+            }
+        }
+        RunningOs::Other => return Err("Sistema operativo no soportado".into()),
+    };
+    let refs: Vec<&str> = parts.iter().map(|s| s.as_str()).collect();
     let out = temp_path("netfix_nslookup", "log");
-    let code = run_capture_silent(&["nslookup", &host], &out);
+    let code = run_capture_silent(&refs, &out);
     let output = read_output_file(&out);
-    log(&app, "cmd", format!("> nslookup {host}"));
+    log(&app, "cmd", format!("> {}", parts.join(" ")));
     for line in output.lines() {
         let t = line.trim_end();
         if !t.is_empty() {

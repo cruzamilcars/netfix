@@ -200,14 +200,66 @@ pub fn get_browsers() -> Result<Vec<BrowserInfo>, String> {
     Ok(found)
 }
 
-fn chromium_history(path: &Path, label: &str) -> Result<Vec<BrowserEntry>, String> {
-    let conn = Connection::open_with_flags(
+/// Copia una base SQLite (y sus -wal/-shm/-journal) a temp para poder leerla
+/// aunque el navegador la tenga bloqueada. Se borra sola al soltar (Drop).
+struct DbCopy {
+    path: PathBuf,
+    temps: Vec<PathBuf>,
+}
+
+impl Drop for DbCopy {
+    fn drop(&mut self) {
+        for t in &self.temps {
+            let _ = fs::remove_file(t);
+        }
+    }
+}
+
+fn snapshot_db(src: &Path) -> Result<DbCopy, String> {
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    let fname = src
+        .file_name()
+        .and_then(|s| s.to_str())
+        .ok_or_else(|| "Ruta de base inválida".to_string())?;
+    let unique = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let dst = std::env::temp_dir().join(format!("netfix_dbcopy_{unique}_{fname}"));
+
+    fs::copy(src, &dst).map_err(|e| {
+        format!(
+            "No se pudo copiar la base {} (¿está el navegador abierto?): {e}",
+            src.display()
+        )
+    })?;
+
+    let mut temps = vec![dst.clone()];
+    for suffix in ["-wal", "-shm", "-journal"] {
+        let side = PathBuf::from(format!("{}{}", src.display(), suffix));
+        if side.exists() {
+            let dst_side = PathBuf::from(format!("{}{}", dst.display(), suffix));
+            if fs::copy(&side, &dst_side).is_ok() {
+                temps.push(dst_side);
+            }
+        }
+    }
+
+    Ok(DbCopy { path: dst, temps })
+}
+
+fn open_read_only(path: &Path) -> Result<Connection, String> {
+    Connection::open_with_flags(
         path,
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY
-            | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX
-            | rusqlite::OpenFlags::SQLITE_OPEN_URI,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )
-    .map_err(|e| format!("No se pudo abrir {label}: {e}"))?;
+    .map_err(|e| format!("No se pudo abrir {}: {e}", path.display()))
+}
+
+fn chromium_history(path: &Path, label: &str) -> Result<Vec<BrowserEntry>, String> {
+    let copy = snapshot_db(path)?;
+    let conn = open_read_only(&copy.path)?;
 
     let mut stmt = conn
         .prepare(
@@ -287,12 +339,11 @@ fn firefox_history(path: &Path, label: &str) -> Result<Vec<BrowserEntry>, String
 
     for dir in profile_dirs {
         let db = dir.join("places.sqlite");
-        let conn = match Connection::open_with_flags(
-            &db,
-            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY
-                | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX
-                | rusqlite::OpenFlags::SQLITE_OPEN_URI,
-        ) {
+        let copy = match snapshot_db(&db) {
+            Ok(c) => c,
+            Err(_) => continue,
+        };
+        let conn = match open_read_only(&copy.path) {
             Ok(c) => c,
             Err(_) => continue,
         };
@@ -336,13 +387,8 @@ fn firefox_time_to_iso(us: i64) -> Option<String> {
 }
 
 fn safari_history(path: &Path, label: &str) -> Result<Vec<BrowserEntry>, String> {
-    let conn = Connection::open_with_flags(
-        path,
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY
-            | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX
-            | rusqlite::OpenFlags::SQLITE_OPEN_URI,
-    )
-    .map_err(|e| format!("No se pudo abrir Safari: {e}"))?;
+    let copy = snapshot_db(path)?;
+    let conn = open_read_only(&copy.path)?;
 
     let mut stmt = conn
         .prepare(

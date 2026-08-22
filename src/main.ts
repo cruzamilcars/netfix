@@ -1,5 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { LogicalSize, LogicalPosition } from "@tauri-apps/api/dpi";
 import "./styles.css";
 
 type Action = "renew_ip" | "flush_dns" | "deep_reset";
@@ -111,6 +113,17 @@ let monitorApps: AppTraffic[] = [];
 let monitorTotals: { rx: number; tx: number } | null = null;
 let monitorSpeed: { rx: number; tx: number } | null = null;
 let lastSnap: { rx: number; tx: number; t: number } | null = null;
+let monitorSort: { key: "name" | "pid" | "connections" | "rx" | "tx"; dir: 1 | -1 } = {
+  key: "connections",
+  dir: -1,
+};
+
+// Historial mostrado actualmente (para filtro y CSV)
+let historyBrowserLabel = "";
+let historyEntries: BrowserEntry[] = [];
+
+// Informe de diagnóstico acumulado (para exportar .txt)
+const diagReportLines: string[] = [];
 
 function stamp(): string {
   return new Date().toLocaleTimeString("es-ES", { hour12: false });
@@ -253,8 +266,11 @@ async function showNetInfo() {
   try {
     const info = await invoke<NetworkInfo>("get_network_info");
     box.innerHTML = "";
+    let report = `OS: ${info.os}\n`;
     if (info.interfaces.length === 0) {
       box.append(cardRow("Sistema", info.os), cardRow("Estado", "Sin interfaces activas detectadas"));
+      report += "Sin interfaces activas detectadas\n";
+      diagAdd("Estado de la red", report);
       return;
     }
     for (const iface of info.interfaces) {
@@ -266,7 +282,9 @@ async function showNetInfo() {
       box.append(cardRow("IP", iface.ipv4.join(", ") || "—"));
       box.append(cardRow("Gateway", iface.gateway.join(", ") || "—"));
       box.append(cardRow("DNS", iface.dns.join(", ") || "—"));
+      report += `${iface.name}: IP=${iface.ipv4.join("/")} GW=${iface.gateway.join("/") || "—"} DNS=${iface.dns.join("/") || "—"}${iface.mac ? ` MAC=${iface.mac}` : ""}\n`;
     }
+    diagAdd("Estado de la red", report);
   } catch (e) {
     box.innerHTML = "";
     box.append(cardRow("Error", String(e)));
@@ -302,9 +320,14 @@ async function doPing() {
     box.append(cardRow("Paquetes recibidos", `${received} / 4`));
     if (r.avg_ms != null) box.append(cardRow("Latencia media", `${r.avg_ms.toFixed(1)} ms`));
     if (received === 0) box.append(cardRow("Estado", "Sin respuesta — revisa la consola para el detalle."));
+    diagAdd(
+      `Ping ${hostValue("#in-ping-host")}`,
+      `Recibidos: ${received}/4${r.avg_ms != null ? ` · Latencia media: ${r.avg_ms.toFixed(1)} ms` : ""}`
+    );
   } catch (e) {
     box.innerHTML = "";
     box.append(cardRow("Error", String(e)));
+    diagAdd(`Ping ${hostValue("#in-ping-host")}`, `Error: ${e}`);
   } finally {
     setBtnBusy(btn, false);
   }
@@ -348,9 +371,30 @@ function fmtSpeed(n: number): string {
   return `${fmtBytes(n)}/s`;
 }
 
+function sortedApps(): AppTraffic[] {
+  const { key, dir } = monitorSort;
+  return [...monitorApps].sort((a, b) => {
+    const va = a[key];
+    const vb = b[key];
+    if (typeof va === "string" && typeof vb === "string") {
+      return va.localeCompare(vb) * dir;
+    }
+    return ((va as number) - (vb as number)) * dir;
+  });
+}
+
 function renderMonitor() {
   const body = $("#mon-body") as HTMLTableSectionElement;
   const totals = $("#mon-totals") as HTMLDivElement;
+
+  // Marca la columna ordenada
+  document.querySelectorAll<HTMLElement>("#mon-head-row th[data-sort]").forEach((th) => {
+    const active = th.dataset.sort === monitorSort.key;
+    th.classList.toggle("th-active", active);
+    const arrow = active ? (monitorSort.dir === 1 ? " ▲" : " ▼") : "";
+    if (!th.dataset.base) th.dataset.base = th.textContent ?? "";
+    th.textContent = th.dataset.base + arrow;
+  });
 
   totals.innerHTML = "";
   if (monitorRunning && monitorTotals) {
@@ -371,7 +415,7 @@ function renderMonitor() {
   }
 
   body.innerHTML = "";
-  for (const app of monitorApps) {
+  for (const app of sortedApps()) {
     const tr = document.createElement("tr");
     tr.className = "text-xs transition hover:bg-slate-900/50";
 
@@ -532,34 +576,131 @@ async function showHistory(b: BrowserInfo) {
   box.append(spinnerEl());
   try {
     const entries = await invoke<BrowserEntry[]>("browser_history", { browserId: b.id });
-    box.innerHTML = "";
-    if (entries.length === 0) {
-      box.append(cardRow(b.label, "Sin entradas (o base bloqueada por el navegador abierto)."));
-      return;
-    }
-    const h = document.createElement("div");
-    h.className = "text-xs font-semibold uppercase tracking-wide text-cyan-300";
-    h.textContent = `${b.label} — ${entries.length} entradas`;
-    box.append(h);
-    for (const e of entries) {
-      const row = document.createElement("div");
-      row.className = "flex items-start justify-between gap-3 rounded bg-slate-900/40 px-2 py-1";
-      const left = document.createElement("div");
-      left.className = "min-w-0";
-      const url = document.createElement("a");
-      url.className = "block truncate text-slate-300 hover:text-cyan-300";
-      url.href = e.url;
-      url.textContent = e.title || e.url;
-      const meta = document.createElement("div");
-      meta.className = "truncate text-[11px] text-slate-500";
-      meta.textContent = `${e.url} · ${e.last_visit ?? "fecha desconocida"}`;
-      left.append(url, meta);
-      row.append(left);
-      box.append(row);
-    }
+    historyBrowserLabel = b.label;
+    historyEntries = entries;
+    (document.querySelector("#in-history-filter") as HTMLInputElement).value = "";
+    (document.querySelector("#in-history-filter") as HTMLInputElement).disabled = entries.length === 0;
+    (document.querySelector("#btn-history-csv") as HTMLButtonElement).disabled = entries.length === 0;
+    renderHistoryList();
   } catch (e) {
+    historyEntries = [];
     box.innerHTML = "";
     box.append(cardRow("Error", String(e)));
+  }
+}
+
+function renderHistoryList() {
+  const box = $("#history-out") as HTMLDivElement;
+  box.innerHTML = "";
+
+  if (historyEntries.length === 0) {
+    if (historyBrowserLabel) {
+      box.append(
+        cardRow(historyBrowserLabel, "Sin entradas (o base bloqueada por el navegador abierto).")
+      );
+    }
+    return;
+  }
+
+  const filter = ((document.querySelector("#in-history-filter") as HTMLInputElement)?.value ?? "")
+    .toLowerCase()
+    .trim();
+  const visible = filter
+    ? historyEntries.filter(
+        (e) => e.url.toLowerCase().includes(filter) || e.title.toLowerCase().includes(filter)
+      )
+    : historyEntries;
+
+  const h = document.createElement("div");
+  h.className = "text-xs font-semibold uppercase tracking-wide text-cyan-300";
+  h.textContent = `${historyBrowserLabel} — ${visible.length}${filter ? ` de ${historyEntries.length}` : ""} entradas`;
+  box.append(h);
+
+  for (const e of visible) {
+    const row = document.createElement("div");
+    row.className = "flex items-start justify-between gap-3 rounded bg-slate-900/40 px-2 py-1";
+    const left = document.createElement("div");
+    left.className = "min-w-0";
+    const url = document.createElement("a");
+    url.className = "block truncate text-slate-300 hover:text-cyan-300";
+    url.href = e.url;
+    url.textContent = e.title || e.url;
+    const meta = document.createElement("div");
+    meta.className = "truncate text-[11px] text-slate-500";
+    meta.textContent = `${e.url} · ${e.last_visit ?? "fecha desconocida"}`;
+    left.append(url, meta);
+    row.append(left);
+    box.append(row);
+  }
+}
+
+function csvEscape(v: string): string {
+  return `"${String(v).replace(/"/g, '""')}"`;
+}
+
+async function exportHistoryCsv() {
+  if (historyEntries.length === 0) return;
+  const lines = ["navegador,titulo,url,ultima_visita"];
+  for (const e of historyEntries) {
+    lines.push(
+      [csvEscape(e.name), csvEscape(e.title), csvEscape(e.url), csvEscape(e.last_visit ?? "")].join(",")
+    );
+  }
+  const slug = historyBrowserLabel.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+  try {
+    await invoke("save_export", {
+      filename: `netfix_historial_${slug}.csv`,
+      contents: lines.join("\r\n"),
+    });
+  } catch (err) {
+    appendLog("error", String(err));
+  }
+}
+
+// ────────────────────────── Exportar informe de diagnóstico ──────────────────────────
+
+function diagAdd(section: string, body: string) {
+  diagReportLines.push(`── ${section} ──`, body, "");
+  (document.querySelector("#btn-export-diag") as HTMLButtonElement).disabled = false;
+}
+
+async function exportDiagReport() {
+  const stamp2 = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+  const contents =
+    `NetFix — Informe de diagnóstico\nGenerado: ${new Date().toLocaleString("es-ES")}\n\n` +
+    diagReportLines.join("\n");
+  try {
+    await invoke("save_export", {
+      filename: `netfix_diagnostico_${stamp2}.txt`,
+      contents,
+    });
+  } catch (err) {
+    appendLog("error", String(err));
+  }
+}
+
+// ────────────────────────── Consola: copiar ──────────────────────────
+
+async function copyConsole() {
+  const text = logBox.innerText;
+  if (!text.trim()) return;
+  try {
+    await navigator.clipboard.writeText(text);
+    appendLog("info", "Consola copiada al portapapeles.");
+  } catch {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    try {
+      document.execCommand("copy");
+      appendLog("info", "Consola copiada al portapapeles.");
+    } catch {
+      appendLog("error", "No se pudo copiar la consola.");
+    }
+    ta.remove();
   }
 }
 
@@ -689,24 +830,124 @@ $("#btn-clear").addEventListener("click", () => {
   logBox.innerHTML = "";
 });
 
+$("#btn-copy-log").addEventListener("click", () => void copyConsole());
+
 // Diagnóstico
 $("#btn-netinfo").addEventListener("click", () => void showNetInfo());
 $("#btn-ping").addEventListener("click", () => void doPing());
 $("#btn-trace").addEventListener("click", () => void doTrace());
 $("#btn-nslookup").addEventListener("click", () => void doNslookup());
+$("#btn-export-diag").addEventListener("click", () => void exportDiagReport());
 
 // Monitor
 $("#btn-mon-start").addEventListener("click", () => void startMonitor());
 $("#btn-mon-stop").addEventListener("click", () => void stopMonitor());
 
+// Orden de la tabla del monitor
+document.querySelectorAll<HTMLTableCellElement>("#mon-head-row th[data-sort]").forEach((th) => {
+  th.addEventListener("click", () => {
+    const key = th.dataset.sort as typeof monitorSort.key;
+    if (monitorSort.key === key) {
+      monitorSort.dir = monitorSort.dir === 1 ? -1 : 1;
+    } else {
+      monitorSort = { key, dir: -1 };
+    }
+    renderMonitor();
+  });
+});
+
 // Historial
 $("#btn-dnscache").addEventListener("click", () => void showDnsCache());
 $("#btn-dnscache-flush").addEventListener("click", () => void flushDnsCache());
+$("#in-history-filter").addEventListener("input", renderHistoryList);
+$("#btn-history-csv").addEventListener("click", () => void exportHistoryCsv());
 
 // Prioridad
 $("#btn-qos-apply").addEventListener("click", () => void applyQos());
 $("#btn-qos-clear").addEventListener("click", () => void clearQos());
 
+// Atajos de teclado
+const TAB_ORDER: TabId[] = ["actions", "diag", "monitor", "history", "qos"];
+document.addEventListener("keydown", (e) => {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+  const key = e.key.toLowerCase();
+  if (e.shiftKey && key === "c") {
+    e.preventDefault();
+    void copyConsole();
+    return;
+  }
+  if (e.shiftKey) return;
+  if (key >= "1" && key <= "5") {
+    e.preventDefault();
+    switchTab(TAB_ORDER[Number(key) - 1]);
+    return;
+  }
+  if (key === "l") {
+    e.preventDefault();
+    logBox.innerHTML = "";
+    appendLog("info", "Consola limpiada.");
+  }
+});
+
+// ────────────────────────── Recordar tamaño/posición de ventana ──────────────────────────
+
+const WIN_KEY = "netfix_window";
+
+function trackWindowState() {
+  try {
+    const win = getCurrentWindow();
+    let timer: number | undefined;
+    const scheduleSave = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        void (async () => {
+          try {
+            const size = await win.innerSize(); // físico
+            const pos = await win.outerPosition(); // físico
+            const dpr = window.devicePixelRatio || 1;
+            localStorage.setItem(
+              WIN_KEY,
+              JSON.stringify({
+                w: Math.round(size.width / dpr),
+                h: Math.round(size.height / dpr),
+                x: pos.x,
+                y: pos.y,
+              })
+            );
+          } catch {
+            /* ignora */
+          }
+        })();
+      }, 600);
+    };
+    void win.onResized(scheduleSave);
+    void win.onMoved(scheduleSave);
+  } catch {
+    /* ignora */
+  }
+}
+
+async function restoreWindowState() {
+  try {
+    const raw = localStorage.getItem(WIN_KEY);
+    if (!raw) return;
+    const s = JSON.parse(raw) as { w?: number; h?: number; x?: number; y?: number };
+    const win = getCurrentWindow();
+    if (s.w && s.h && s.w > 400 && s.h > 350) {
+      await win.setSize(new LogicalSize(s.w, s.h));
+    }
+    if (typeof s.x === "number" && typeof s.y === "number") {
+      // Evita ventanas perdidas fuera de pantalla en configuraciones multi-monitor cambiadas
+      const clampedX = Math.min(Math.max(s.x, -100), 3000);
+      const clampedY = Math.min(Math.max(s.y, -50), 2000);
+      await win.setPosition(new LogicalPosition(clampedX, clampedY));
+    }
+  } catch {
+    /* ignora */
+  }
+}
+
 window.addEventListener("DOMContentLoaded", () => {
   void init();
+  void restoreWindowState().then(trackWindowState);
 });

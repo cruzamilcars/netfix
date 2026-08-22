@@ -2,8 +2,10 @@
 //! hacia dónde van sus conexiones y totales de interfaz.
 
 use std::fs;
+use std::io::{BufRead, BufReader};
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
@@ -14,11 +16,17 @@ use crate::net_ops::{
     read_output_file, run_capture_silent, spawn_capture, temp_path, RunningOs,
 };
 
-pub struct MonitorState(pub Arc<AtomicBool>);
+pub struct MonitorState {
+    pub running: Arc<AtomicBool>,
+    pub child: Mutex<Option<Child>>,
+}
 
 impl Default for MonitorState {
     fn default() -> Self {
-        MonitorState(Arc::new(AtomicBool::new(false)))
+        MonitorState {
+            running: Arc::new(AtomicBool::new(false)),
+            child: Mutex::new(None),
+        }
     }
 }
 
@@ -67,7 +75,7 @@ fn log(app: &AppHandle, level: &str, message: impl Into<String>) {
 
 // ────────────────────────────── Windows ────
 
-fn windows_snapshot_script() -> String {
+fn windows_snapshot_body() -> String {
     r#"
 $ErrorActionPreference = 'SilentlyContinue'
 $conns = Get-NetTCPConnection | Where-Object { $_.State -eq 'Established' -and $_.RemoteAddress -notmatch '^(127\.|::1|0\.0\.0\.0|\[::)' }
@@ -97,8 +105,51 @@ $tx = (Get-NetAdapterStatistics -ErrorAction SilentlyContinue | Measure-Object S
     .to_string()
 }
 
+/// Script persistente: un JSON por línea, para siempre (se mata desde Rust).
+fn windows_persistent_script(interval_ms: u64) -> String {
+    format!(
+        "{{\n{}\n}}\nwhile ($true) {{\n  [Console]::Out.Flush()\n  Start-Sleep -Milliseconds {interval_ms}\n  {}\n  [Console]::Out.Flush()\n}}",
+        windows_snapshot_body(),
+        windows_snapshot_body()
+    )
+}
+
+/// Parsea una línea JSON de PowerShell a TrafficSnapshot.
+fn parse_snapshot_json(line: &str) -> Result<TrafficSnapshot, String> {
+    let value: serde_json::Value =
+        serde_json::from_str(line).map_err(|e| format!("JSON inválido: {e}"))?;
+    let mut apps = Vec::new();
+    if let Some(arr) = value.get("apps").and_then(|v| v.as_array()) {
+        for item in arr {
+            let num = |k: &str| -> u64 { item.get(k).and_then(|v| v.as_u64()).unwrap_or(0) };
+            apps.push(AppTraffic {
+                pid: num("pid") as u32,
+                name: item
+                    .get("name")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("?")
+                    .to_string(),
+                connections: num("connections") as u32,
+                remote: item
+                    .get("remote")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string(),
+                rx: 0,
+                tx: 0,
+            });
+        }
+    }
+    Ok(TrafficSnapshot {
+        apps,
+        total_rx: value.get("total_rx").and_then(|v| v.as_u64()).unwrap_or(0),
+        total_tx: value.get("total_tx").and_then(|v| v.as_u64()).unwrap_or(0),
+        timestamp_ms: now_ms(),
+    })
+}
+
 fn snapshot_windows() -> Result<TrafficSnapshot, String> {
-    let script = windows_snapshot_script();
+    let script = windows_snapshot_body();
     let ps = temp_path("netfix_mon", "ps1");
     let mut bytes: Vec<u8> = vec![0xFF, 0xFE];
     for unit in script.encode_utf16() {
@@ -131,42 +182,7 @@ fn snapshot_windows() -> Result<TrafficSnapshot, String> {
         });
     }
 
-    let mut apps = Vec::new();
-    let mut total_rx = 0u64;
-    let mut total_tx = 0u64;
-
-    if let Ok(value) = serde_json::from_str::<serde_json::Value>(&content) {
-        if let Some(arr) = value.get("apps").and_then(|v| v.as_array()) {
-            for item in arr {
-                let num = |k: &str| -> u64 {
-                    item.get(k).and_then(|v| v.as_u64()).unwrap_or(0)
-                };
-                let str_ = |k: &str| -> String {
-                    item.get(k)
-                        .and_then(|v| v.as_str())
-                        .map(|s| s.to_string())
-                        .unwrap_or_default()
-                };
-                apps.push(AppTraffic {
-                    pid: num("pid") as u32,
-                    name: str_("name"),
-                    connections: num("connections") as u32,
-                    remote: str_("remote"),
-                    rx: 0,
-                    tx: 0,
-                });
-            }
-        }
-        total_rx = value.get("total_rx").and_then(|v| v.as_u64()).unwrap_or(0);
-        total_tx = value.get("total_tx").and_then(|v| v.as_u64()).unwrap_or(0);
-    }
-
-    Ok(TrafficSnapshot {
-        apps,
-        total_rx,
-        total_tx,
-        timestamp_ms: now_ms(),
-    })
+    parse_snapshot_json(content.trim())
 }
 
 // ────────────────────────────── macOS ────
@@ -349,13 +365,78 @@ pub fn start_monitor(
     app: AppHandle,
     state: State<'_, MonitorState>,
 ) -> Result<(), String> {
-    if state.0.load(Ordering::SeqCst) {
+    if state.running.load(Ordering::SeqCst) {
         return Err("El monitor ya está en ejecución.".into());
     }
-    state.0.store(true, Ordering::SeqCst);
-    let flag = state.0.clone();
+    state.running.store(true, Ordering::SeqCst);
+    let flag = state.running.clone();
     let handle = app.clone();
+    let os = RunningOs::detect();
 
+    if os == RunningOs::Windows {
+        // Windows: un único proceso PowerShell persistente emite un JSON por
+        // línea cada 1.6 s (mucho más ligero que lanzar PS en cada tick).
+        let script = windows_persistent_script(POLL_INTERVAL_MS);
+        let ps = temp_path("netfix_mon", "ps1");
+        let mut bytes: Vec<u8> = vec![0xFF, 0xFE];
+        for unit in script.encode_utf16() {
+            bytes.extend_from_slice(&unit.to_le_bytes());
+        }
+        fs::write(&ps, bytes).map_err(|e| e.to_string())?;
+
+        let mut cmd = Command::new("powershell");
+        cmd.args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+        ])
+        .arg(&ps)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x0800_0000);
+        }
+
+        let mut child = cmd
+            .spawn()
+            .map_err(|e| format!("No se pudo iniciar PowerShell: {e}"))?;
+
+        let stdout = child
+            .stdout
+            .take()
+            .ok_or_else(|| "No se pudo capturar la salida del monitor".to_string())?;
+        *state.child.lock().map_err(|_| "Lock del monitor".to_string())? = Some(child);
+
+        thread::spawn(move || {
+            let reader = BufReader::new(stdout);
+            for line in reader.lines().map_while(Result::ok) {
+                if !flag.load(Ordering::SeqCst) {
+                    break;
+                }
+                if line.trim().is_empty() {
+                    continue;
+                }
+                match parse_snapshot_json(&line) {
+                    Ok(snap) => {
+                        let _ = handle.emit("traffic", snap);
+                    }
+                    Err(_) => continue,
+                }
+            }
+            // Al morir el proceso o detenerse el monitor, marca inactivo
+            flag.store(false, Ordering::SeqCst);
+            log(&handle, "info", "Monitor de tráfico detenido.");
+        });
+
+        log(&app, "info", "Monitor de tráfico iniciado (muestreo cada 1.6 s).");
+        return Ok(());
+    }
+
+    // macOS / Linux: polling directo
     thread::spawn(move || {
         while flag.load(Ordering::SeqCst) {
             match snapshot() {
@@ -374,8 +455,15 @@ pub fn start_monitor(
 
 #[tauri::command]
 pub fn stop_monitor(app: AppHandle, state: State<'_, MonitorState>) -> Result<(), String> {
-    if state.0.load(Ordering::SeqCst) {
-        state.0.store(false, Ordering::SeqCst);
+    if state.running.load(Ordering::SeqCst) {
+        state.running.store(false, Ordering::SeqCst);
+        if let Ok(mut guard) = state.child.lock() {
+            if let Some(child) = guard.as_mut() {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+            *guard = None;
+        }
         log(&app, "info", "Monitor de tráfico detenido.");
     }
     Ok(())
@@ -384,25 +472,13 @@ pub fn stop_monitor(app: AppHandle, state: State<'_, MonitorState>) -> Result<()
 #[tauri::command]
 pub fn kill_app(app: AppHandle, pid: u32) -> Result<(), String> {
     let parts: Vec<String> = match RunningOs::detect() {
-        RunningOs::Windows => {
-            let script = format!("Stop-Process -Id {pid} -Force");
-            let ps = temp_path("netfix_kill", "ps1");
-            let mut bytes: Vec<u8> = vec![0xFF, 0xFE];
-            for unit in script.encode_utf16() {
-                bytes.extend_from_slice(&unit.to_le_bytes());
-            }
-            fs::write(&ps, bytes).map_err(|e| e.to_string())?;
-            let mut v = vec![
-                String::from("powershell"),
-                String::from("-NoProfile"),
-                String::from("-NonInteractive"),
-                String::from("-ExecutionPolicy"),
-                String::from("Bypass"),
-                String::from("-File"),
-            ];
-            v.push(ps.display().to_string());
-            v
-        }
+        RunningOs::Windows => vec![
+            String::from("taskkill"),
+            String::from("/PID"),
+            pid.to_string(),
+            String::from("/F"),
+            String::from("/T"),
+        ],
         RunningOs::Macos | RunningOs::Linux => vec![String::from("kill"), String::from("-9"), pid.to_string()],
         RunningOs::Other => return Err("Sistema operativo no soportado".into()),
     };

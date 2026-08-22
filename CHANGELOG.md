@@ -1,0 +1,59 @@
+# Changelog
+
+Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
+
+## [0.2.2] — 2026-08-21
+
+### Corregido
+- **QoS Windows**: ahora usa los cmdlets nativos `New-NetQosPolicy` / `Remove-NetQosPolicy`
+  en lugar de escribir en el registro con una ruta incorrecta (`...\QoS\QoS\...`).
+  Al quitar también limpia las políticas legacy creadas por 0.2.0–0.2.1.
+- **Ping**: la latencia media se calcula desde los tiempos individuales
+  (`time=`/`tiempo=`/`<1ms`), independiente del idioma del sistema (antes fallaba
+  en Windows en inglés).
+- **Historial**: las bases SQLite se copian a temp (con `-wal`/`-shm`) antes de
+  leerse — ya no falla con el navegador abierto.
+- Monitor: los totales Rx/Tx ahora sí se mostraban… no se mostraban en v0.2.0
+  (regresión corregida en 0.2.1) y la velocidad ↓/↑ se mantiene estable.
+
+### Añadido
+- Validación de host en ping/traceroute/DNS (bloquea inyección de flags como `-v`).
+- `traceroute` hace *fallback* a `tracepath` en Linux si no está instalado.
+- Consulta DNS hace *fallback* a `host` y luego `getent hosts` en Linux.
+- `kill_app` usa `taskkill /F /T` en Windows (más directo que PowerShell).
+- Monitor Windows: un único proceso PowerShell persistente emite JSON por línea
+  (mucho más ligero que lanzar PS en cada tick).
+- QoS Linux: velocidad HTB ajustada a la velocidad real del enlace (sysfs).
+- Exportar historial de navegadores a CSV (carpeta Descargas).
+- Filtro/búsqueda en tiempo real sobre el historial mostrado.
+- Exportar informe de diagnóstico a TXT (estado de red + ping acumulados).
+- Copiar consola al portapapeles (botón o `Ctrl+Shift+C`).
+- Tabla del monitor ordenable por clic en columnas (nombre, PID, conexiones, Rx, Tx).
+- Atajos de teclado: `Ctrl+1..5` cambian de pestaña, `Ctrl+L` limpia la consola.
+- La app recuerda tamaño y posición de ventana entre sesiones.
+
+## [0.2.1] — 2026-08-20
+
+### Corregido
+- Totales Rx/Tx del monitor que no llegaban a mostrarse en la UI.
+
+### Añadido
+- Velocidad de red en vivo (↓/↑ por segundo) junto a los totales del monitor.
+- `.cirrus.yml`: alternativa gratuita (OSS) para builds macOS vía Cirrus CI.
+
+## [0.2.0] — 2026-08-18
+
+### Añadido
+- Pestaña **Diagnóstico**: estado de red, ping, traceroute (streaming) y consulta DNS.
+- Pestaña **Monitor**: tráfico en vivo por aplicación con botón «Terminar».
+- Pestaña **Historial**: caché DNS e historial local de Chrome/Edge/Brave/Opera/
+  Chromium/Firefox/Safari (ver y borrar).
+- Pestaña **Prioridad**: QoS DSCP 46 por aplicación (Windows) y HTB+cgroup (Linux,
+  experimental). macOS devuelve error informativo.
+- Interfaz rediseñada con 5 pestañas y consola global.
+
+## [0.1.0] — 2026-08-17
+
+### Añadido
+- Primera versión: Renovar IP, Limpiar DNS y Reseteo Profundo de Red
+  en Windows, macOS y Linux con elevación automática (UAC/osascript/polkit).
