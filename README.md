@@ -13,7 +13,14 @@ Renew your IP, flush DNS, deep-reset Winsock, watch per-app traffic live, inspec
 [![Rust](https://img.shields.io/badge/built%20with-Rust%20%2B%20Tauri%202-orange?style=flat-square)](https://tauri.app)
 [![Tests](https://img.shields.io/badge/tests-9%20passing-brightgreen?style=flat-square)](src-tauri/src/diag.rs)
 
-![NetFix — network diagnostics, live traffic monitor, history and QoS](docs/screenshot.png)
+![NetFix demo — network diagnostics, live traffic monitor, history and QoS](docs/demo.gif)
+
+<details>
+<summary>Screenshot (static)</summary>
+
+![NetFix screenshot](docs/screenshot.png)
+
+</details>
 
 </div>
 

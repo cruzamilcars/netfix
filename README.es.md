@@ -2,6 +2,8 @@
 
 Herramienta de escritorio de código abierto (MIT) para **diagnosticar y reiniciar conexiones de red** en **Windows, macOS y Linux**. Renueva tu IP, vacía la caché DNS, restablece la pila de red, monitoriza el tráfico por aplicación, consulta el historial de navegadores y prioriza el tráfico de programas. Se ejecuta 100 % local: no envía datos a ningún servidor.
 
+![Demo de NetFix](docs/demo.gif)
+
 ## Características
 
 | Pestaña | Qué hace |
