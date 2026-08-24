@@ -1,113 +1,129 @@
-# NetFix
+<div align="center">
 
-Herramienta de escritorio de código abierto (MIT) para **diagnosticar y reiniciar conexiones de red** en **Windows, macOS y Linux**. Renueva tu IP, vacía la caché DNS, restablece la pila de red, monitoriza el tráfico por aplicación, consulta el historial de navegadores y prioriza el tráfico de programas. Se ejecuta 100 % local: no envía datos a ningún servidor.
+# 🔧 NetFix
 
-## Características
+**Stop googling "how to fix my internet". Diagnose, repair and monitor your network from one native app.**
 
-| Pestaña | Qué hace |
+Renew your IP, flush DNS, deep-reset Winsock, watch per-app traffic live, inspect browser history and prioritize game traffic — without memorizing a single `netsh` command.
+
+[![Release](https://img.shields.io/github/v/release/cruzamilcars/netfix?style=flat-square&label=%E2%AC%87%EF%B8%8F%20latest)](https://github.com/cruzamilcars/netfix/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/cruzamilcars/netfix/total?style=flat-square&label=%F0%9F%93%A6%20downloads)](https://github.com/cruzamilcars/netfix/releases)
+[![License](https://img.shields.io/badge/license-MIT-green?style=flat-square)](LICENSE)
+[![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-blue?style=flat-square)](#platform-support)
+[![Rust](https://img.shields.io/badge/built%20with-Rust%20%2B%20Tauri%202-orange?style=flat-square)](https://tauri.app)
+[![Tests](https://img.shields.io/badge/tests-9%20passing-brightgreen?style=flat-square)](src-tauri/src/diag.rs)
+
+![NetFix — network diagnostics, live traffic monitor, history and QoS](docs/screenshot.png)
+
+</div>
+
+---
+
+## Why NetFix?
+
+Every IT person and gamer knows this ritual: open 6 browser tabs, run `ipconfig /release`, `ipconfig /renew`, `netsh winsock reset`, `netstat -ano`, cross-reference PIDs in Task Manager, paste `tracert` output into Notepad…
+
+**NetFix replaces that ritual with buttons** — and adds things those commands can't do alone:
+
+| | Manual commands | Wireshark | NetFix |
+|---|---|---|---|
+| Fix broken connectivity (IP/DNS/Winsock) | ✓ but memorize 10+ commands | ✗ | ✓ one click, auto-elevated |
+| See **which app** is using the network | `netstat -bno` (admin) + Task Manager | ✓ steep learning curve | ✓ live table, kill button |
+| Read browser history from local DBs | manual SQLite spelunking | ✗ | ✓ Chrome/Edge/Brave/Opera/Firefox/Safari |
+| Prioritize an app's traffic (QoS/DSCP) | GPO editor or `tc` black magic | ✗ | ✓ one input + button |
+| Install size | — | 100+ MB | **~6 MB portable exe** |
+| Sends data anywhere | — | — | **No. 100% local, MIT** |
+
+## Quick Win — 30 seconds
+
+1. **Download** [`netfix.exe`](https://github.com/cruzamilcars/netfix/releases/latest) (portable, ~6 MB — no installer needed) or the NSIS/MSI setup
+2. **Run it.** Windows SmartScreen may ask → *More info → Run anyway* (unsigned open-source build)
+3. **Click a button.** Broken Wi-Fi? Hit *Deep Reset*. Laggy game? Open *Prioridad*, type the process name, apply.
+
+That's it. Admin elevation (UAC / osascript / polkit) is requested automatically only when an action needs it.
+
+## What's inside
+
+| Tab | What it does |
 |---|---|
-| **Acciones** | Renovar IP, limpiar caché DNS y reseteo profundo de red |
-| **Diagnóstico** | Estado de red (interfaces, IP, gateway, DNS), ping, traceroute y consulta DNS |
-| **Monitor** | Tráfico en vivo: conexiones por aplicación, destinos remotos, totales Rx/Tx y terminar procesos |
-| **Historial** | Caché DNS del sistema y historial local de Chrome, Edge, Brave, Opera, Chromium, Firefox y Safari (ver y borrar) |
-| **Prioridad** | QoS: marcar el tráfico de un programa como prioritario (DSCP 46 en Windows, HTB+cgroup en Linux) |
+| **Actions** | Renew IP · Flush DNS · Deep reset (Winsock + TCP/IP) — with per-OS command plans |
+| **Diagnostics** | Active interfaces (IP/gateway/DNS/MAC), ping with latency stats, **live-streaming traceroute**, DNS lookup — with Linux fallbacks (`tracepath`, `host`, `getent`) |
+| **Monitor** | Per-app connections + remote endpoints, interface Rx/Tx totals with **live speed (↓/↑ per second)**, kill any process from the table |
+| **History** | System DNS cache + local history of Chrome, Edge, Brave, Opera, Chromium, Vivaldi, Firefox and Safari (read-only copy → works even while the browser is open), filter, export to CSV, delete |
+| **Priority** | QoS per app: DSCP 46 policy via native `New-NetQosPolicy` (Windows), HTB + cgroup (Linux, experimental) |
 
-## Acciones
+Plus: exportable diagnostics report (`.txt`), copyable console (`Ctrl+Shift+C`), tab shortcuts (`Ctrl+1..5`), sortable monitor columns, window size/position remembered, single-instance.
 
-| Botón | Windows | macOS | Linux |
-|---|---|---|---|
-| **Renovar IP** | `ipconfig /release` + `/renew` | `ifconfig <iface> down/up` | `nmcli networking off/on` |
-| **Limpiar DNS** | `ipconfig /flushdns` | `dscacheutil -flushcache` + `killall -HUP mDNSResponder` | `resolvectl flush-caches` |
-| **Reseteo Profundo** | `netsh winsock reset` + `netsh int ip reset` | `ifconfig down` + DNS + mDNS + `up` | `nmcli networking off` + `flush-caches` + `on` |
+## How it's built
 
-Los comandos que lo requieren se ejecutan elevados de forma automática: **UAC** en Windows, **diálogo de administrador** en macOS y **polkit (pkexec)** en Linux. Si el usuario cancela el diálogo, la operación se informa como error en la consola.
+- **Rust backend** (Tauri 2) — no Electron, no bundled browser, ~6 MB binary
+- **Zero runtime dependencies for users** — everything calls native OS tools (`ipconfig`, `netsh`, `nmcli`, `nettop`, `ss`, `tc`) or reads local SQLite with `rusqlite`
+- **Per-OS elevation** done right: UAC via temp script (Windows), `osascript` with admin privileges (macOS), `pkexec` with absolute paths (Linux)
+- **9 unit tests** covering language-independent ping parsing (works on Windows in any locale), host validation (anti flag-injection) and WebKit/Firefox/Safari epoch conversions
+- Frontend: TypeScript + Tailwind CSS 4 + Vite. Events stream traceroute lines and monitor snapshots to the UI in real time
 
-## Limitaciones conocidas
-
-- **Historial de navegadores**: las bases se leen en modo solo-lectura; si el navegador está abierto puede que la base esté bloqueada (ciérralo antes de borrar). El modo incógnito **no** deja historial en disco.
-- **Caché DNS**: Windows la expone vía `ipconfig /displaydns`; macOS no permite consultarla (solo reiniciarla con permisos); en Linux se muestra la configuración de resolvers de systemd-resolved.
-- **QoS — Windows**: la política DSCP se crea en `HKLM\SOFTWARE\Policies\Microsoft\Windows\QoS` y requiere reiniciar la aplicación marcada; el router debe respetar el marcado DSCP para que tenga efecto real.
-- **QoS — Linux**: experimental. Configura un qdisc HTB (clase alta 1:10 / baja 1:30) con cgroup v1 (`net_cls.classid`) o un filtro por inode en cgroup v2. Verifica con `tc -s qdisc show`.
-- **QoS — macOS**: no soportado de forma nativa; la app devuelve un error informativo.
-- **Monitor — Windows**: los totales Rx/Tx vienen de `Get-NetAdapterStatistics` (acumulados desde el arranque del adaptador), no son velocidad instantánea.
-
-## Requisitos para compilar
-
-| Dependencia | Windows | macOS | Linux |
-|---|---|---|---|
-| Node.js ≥ 18 | ✓ | ✓ | ✓ |
-| Rust (rustup) | ✓ | ✓ | ✓ |
-| Compilador C / Build Tools | Visual Studio Build Tools (C++) | Xcode Command Line Tools | `build-essential` |
-| Librerías webkit | — | — | `libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev patchelf` |
-
-Instala el toolchain Debian/Ubuntu con:
-
-```bash
-sudo apt update && sudo apt install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev patchelf
-```
-
-## Desarrollo
-
-```bash
-npm install            # instala dependencias del frontend
-npm run tauri dev      # lanza la app en modo desarrollo (hot reload)
-```
-
-## Compilar para distribución
-
-```bash
-# Windows → NetFix.exe + instalador NSIS (+ MSI)
-npm run tauri build
-
-# macOS → NetFix.app + NetFix.dmg
-npm run tauri build -- --bundles app,dmg
-
-# Linux → .deb + .rpm + .AppImage (portátil)
-npm run tauri build -- --bundles appimage,deb,rpm
-```
-
-Artefactos portátiles (descargar y ejecutar, sin instalación):
-
-- **Windows**: `src-tauri\target\release\NetFix.exe` (requiere WebView2, preinstalado en Windows 10/11 actuales).
-- **macOS**: `NetFix.app` dentro del `.dmg`.
-- **Linux**: el `.AppImage`.
-
-## Comandos internos por OS
-
-| OS | Comando | Elevación |
-|---|---|---|
-| Windows | `ipconfig /release`, `/renew`, `/flushdns` | `/release` y `/renew` elevados (UAC) |
-| Windows | `netsh winsock reset`, `netsh int ip reset` | Elevados (UAC) |
-| Windows | `Get-NetTCPConnection` + `Get-Process` (monitor), `ipconfig /displaydns` (historial) | Sin elevación |
-| Windows | Registro QoS DSCP + `gpupdate /force` (prioridad) | Elevado (UAC) |
-| macOS | `sudo ifconfig <iface> down/up` | Diálogo de admin (osascript) |
-| macOS | `sudo dscacheutil -flushcache`, `sudo killall -HUP mDNSResponder` | Diálogo de admin |
-| macOS | `nettop -P -l 1` (monitor) | Sin elevación |
-| Linux | `sudo nmcli networking off/on` | pkexec (polkit) |
-| Linux | `resolvectl flush-caches` | Intenta sin privilegios; eleva si falla |
-| Linux | `ss -tunap` + `/proc/net/dev` (monitor) | Sin elevación |
-| Linux | `tc` + cgroup (prioridad) | pkexec (polkit) |
-
-La interfaz por defecto en macOS se detecta con `route -n get default` (respaldo: `en0`).
-
-## Estructura
-
-```
+```text
 netfix/
-├── index.html              # Interfaz (HTML + Tailwind CSS, 5 pestañas)
-├── src/main.ts             # Lógica del frontend (invoke + eventos)
-├── src/styles.css          # Estilos Tailwind v4
-├── src-tauri/
-│   ├── src/net_ops.rs      # Backend: detección de OS, comandos y elevación
-│   ├── src/diag.rs         # Diagnóstico: estado, ping, traceroute, nslookup
-│   ├── src/monitor.rs      # Monitor de tráfico en vivo por aplicación
-│   ├── src/history.rs      # Caché DNS + historial de navegadores (SQLite)
-│   ├── src/qos.rs          # Prioridad de tráfico (DSCP Windows / HTB Linux)
-│   ├── src/lib.rs          # Registro de comandos Tauri
-│   └── tauri.conf.json     # Configuración del bundle
-└── .github/workflows/release.yml  # CI: build + release multi-plataforma
+├── index.html + src/          # Tabbed UI (5 views) + logic
+└── src-tauri/src/
+    ├── net_ops.rs             # OS detection, command plans, elevation runners
+    ├── diag.rs                # Network state, ping, streaming traceroute, DNS
+    ├── monitor.rs             # Live traffic snapshots (persistent PS on Windows)
+    ├── history.rs             # DNS cache + browser SQLite history
+    └── qos.rs                 # NetQosPolicy (Win) / tc+cgroups (Linux)
 ```
 
-## Licencia
+## Platform support
 
-MIT — ver [LICENSE](LICENSE).
+| Feature | Windows | macOS | Linux |
+|---|---|---|---|
+| Actions (IP/DNS/reset) | ✓ | ✓ | ✓ |
+| Diagnostics | ✓ | ✓ | ✓ (with fallbacks) |
+| Monitor | ✓ | ✓ (per-app bytes) | ✓ |
+| History | ✓ Chromium+Firefox | ✓ +Safari | ✓ Chromium+Firefox |
+| QoS | ✓ DSCP 46 | ✗ [not natively possible](README.es.md#limitaciones-conocidas) | ⚠ experimental (cgroup v1) |
+
+## Build from source
+
+```bash
+# Prereqs: Node ≥ 18, Rust, platform deps (see README.es.md for the full table)
+npm install
+npm run tauri dev      # develop with hot reload
+npm run tauri build    # produce installers + portable binary
+```
+
+Run the test suite:
+
+```bash
+cd src-tauri && cargo test
+```
+
+## Privacy & security
+
+- **No telemetry, no analytics, no network calls** — the app only *reads* your system and runs local commands. You can verify it: the whole codebase is here.
+- Host inputs are validated against flag injection; process names are sanitized; browser DBs are read from a temp copy (never locks your browser).
+
+## Roadmap
+
+- [ ] macOS binaries via CI (needs Apple hardware — see `.cirrus.yml`, ready to activate)
+- [ ] Per-app bandwidth on Windows (ETW-based)
+- [ ] Wi-Fi signal diagnostics (`netsh wlan` / `airport` / `iw`)
+- [ ] Portable Linux AppImage auto-update channel
+
+## Contributing
+
+Issues and PRs welcome! Keep PRs small, run `cargo test` and `npm run build` before submitting. See [CHANGELOG.md](CHANGELOG.md) for what changed recently.
+
+## License
+
+MIT — free for personal and commercial use.
+
+---
+
+<div align="center">
+
+**Español:** [README.es.md](README.es.md)
+
+If NetFix saved you a support call or a `netsh` deep-dive, consider giving it a ⭐ — it helps others find it.
+
+</div>
