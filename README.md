@@ -113,8 +113,8 @@ cd src-tauri && cargo test
 ## Roadmap
 
 - [ ] macOS binaries via CI (needs Apple hardware — see `.cirrus.yml`, ready to activate)
-- [ ] Per-app bandwidth on Windows (ETW-based)
-- [ ] Wi-Fi signal diagnostics (`netsh wlan` / `airport` / `iw`)
+- [x] Per-app bandwidth on Windows (ETW-based) — v0.4.0, run as admin
+- [x] Wi-Fi signal diagnostics (`netsh wlan` / `airport` / `iw`) — v0.3.0
 - [ ] Portable Linux AppImage auto-update channel
 
 ## Contributing
