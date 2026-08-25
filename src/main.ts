@@ -39,6 +39,20 @@ interface NetworkInfo {
   interfaces: NetInterface[];
 }
 
+interface WifiInfo {
+  connected: boolean;
+  ssid: string | null;
+  bssid: string | null;
+  signal_percent: number | null;
+  signal_dbm: number | null;
+  channel: string | null;
+  band: string | null;
+  radio_type: string | null;
+  auth: string | null;
+  tx_rate_mbps: number | null;
+  rx_rate_mbps: number | null;
+}
+
 interface PingResult {
   output: string;
   packets_received: number | null;
@@ -305,6 +319,33 @@ function setBtnBusy(btn: HTMLButtonElement, on: boolean) {
 function hostValue(id: string): string {
   const v = $(id) as HTMLInputElement;
   return v.value.trim();
+}
+
+async function showWifiInfo() {
+  const box = $("#wifi-out") as HTMLDivElement;
+  box.innerHTML = "";
+  box.append(spinnerEl());
+  try {
+    const w = await invoke<WifiInfo>("get_wifi_info");
+    box.innerHTML = "";
+    if (!w.connected) {
+      box.append(cardRow("Estado", "Sin conexión Wi-Fi activa"));
+      return;
+    }
+    box.append(cardRow("SSID", w.ssid ?? "—"));
+    if (w.bssid) box.append(cardRow("BSSID", w.bssid));
+    if (w.signal_percent != null) box.append(cardRow("Señal", `${w.signal_percent}%`));
+    if (w.signal_dbm != null) box.append(cardRow("Señal", `${w.signal_dbm} dBm`));
+    box.append(cardRow("Canal", [w.channel, w.band].filter(Boolean).join(" · ") || "—"));
+    if (w.radio_type) box.append(cardRow("Radio", w.radio_type));
+    if (w.auth) box.append(cardRow("Seguridad", w.auth));
+    const rates = [w.rx_rate_mbps, w.tx_rate_mbps].filter((r) => r != null);
+    if (rates.length > 0) box.append(cardRow("Velocidad", `${w.rx_rate_mbps ?? "?"} ↓ / ${w.tx_rate_mbps ?? "?"} ↑ Mbps`));
+    diagAdd(`Wi-Fi ${w.ssid ?? ""}`, `Señal: ${w.signal_percent != null ? w.signal_percent + "%" : w.signal_dbm + " dBm"} · Canal: ${w.channel ?? "—"} · ${w.band ?? ""} · ${w.radio_type ?? ""} · ${w.auth ?? ""}`);
+  } catch (e) {
+    box.innerHTML = "";
+    box.append(cardRow("Error", String(e)));
+  }
 }
 
 async function doPing() {
@@ -834,6 +875,7 @@ $("#btn-copy-log").addEventListener("click", () => void copyConsole());
 
 // Diagnóstico
 $("#btn-netinfo").addEventListener("click", () => void showNetInfo());
+$("#btn-wifi").addEventListener("click", () => void showWifiInfo());
 $("#btn-ping").addEventListener("click", () => void doPing());
 $("#btn-trace").addEventListener("click", () => void doTrace());
 $("#btn-nslookup").addEventListener("click", () => void doNslookup());

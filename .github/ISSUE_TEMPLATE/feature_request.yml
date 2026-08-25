@@ -1,0 +1,36 @@
+name: Feature request
+description: Suggest an idea or improvement
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem to solve
+      description: What network task is hard or impossible today?
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed solution
+      description: What would you like NetFix to do?
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Relevant platform
+      options:
+        - Windows
+        - macOS
+        - Linux
+        - All
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Pre-flight
+      options:
+        - label: I searched existing issues/PRs for this idea
+          required: true

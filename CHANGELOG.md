@@ -2,6 +2,16 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
+## [0.3.0] — 2026-08-23
+
+### Añadido
+- **Diagnóstico Wi-Fi** (nueva card en Diagnóstico): SSID, BSSID, señal (% en
+  Windows / dBm en macOS-Linux), canal, banda (2.4/5/6 GHz), tipo de radio,
+  seguridad y velocidades Rx/Tx. Parsers multiidioma (`netsh wlan` es/en,
+  `airport -I` en macOS, `iw` en Linux) con 4 tests nuevos (13 en total).
+- Archivos de comunidad: CONTRIBUTING.md, CODE_OF_CONDUCT.md, SECURITY.md,
+  plantillas de issues/PR y workflow de CI (tests en Windows y Linux).
+
 ## [0.2.3] — 2026-08-21
 
 ### Corregido

@@ -1,0 +1,41 @@
+name: Bug report
+description: Something doesn't work as expected
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for reporting! The in-app console (button **Copiar** or `Ctrl+Shift+C`) is the fastest way to give us useful output.
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - Windows
+        - macOS
+        - Linux
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: NetFix version
+      placeholder: "0.2.3 (see footer or About)"
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Steps to reproduce + what you expected + what actually happened
+    validations:
+      required: true
+  - type: textarea
+    id: console
+    attributes:
+      label: Console output
+      description: Paste here (Ctrl+Shift+C copies the whole console)
+      render: shell
+  - type: textarea
+    id: extra
+    attributes:
+      label: Screenshots or additional context
