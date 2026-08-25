@@ -2,6 +2,20 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
+## [0.4.0] — 2026-08-23
+
+### Añadido
+- **Bytes por aplicación en el monitor (Windows)**: sesión ETW del kernel
+  (TCP/IP) vía `ferrisetw` acumula ↓/↑ por PID; el monitor muestra el delta de
+  cada tick en las columnas Rx/Tx. Requiere ejecutar NetFix como administrador;
+  sin ellos el monitor funciona igual (sin Rx/Tx por app).
+- **Botón «Reiniciar como administrador»** (Windows, header): relanza la app
+  elevada para habilitar ETW y aplicar QoS sin repetir UAC.
+- **Buscador de actualizaciones** (footer): consulta GitHub Releases solo cuando
+  el usuario lo pide — se mantiene el compromiso de cero llamadas de red por
+  cuenta propia.
+- Versión de la app visible en el pie.
+
 ## [0.3.0] — 2026-08-23
 
 ### Añadido

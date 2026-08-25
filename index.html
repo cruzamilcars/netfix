@@ -25,6 +25,9 @@
           <span id="os-chip" class="rounded-full border border-slate-700 bg-slate-900 px-3 py-1 text-xs font-medium text-slate-300">
             Detectando sistema…
           </span>
+          <button id="btn-admin" class="hidden rounded-full border border-amber-500/40 bg-amber-500/10 px-3 py-1 text-xs font-medium text-amber-300 transition hover:bg-amber-500/20" title="Permite ver bytes por aplicación (ETW) y aplicar QoS sin repetir UAC">
+            ⚡ Reiniciar como admin
+          </button>
         </div>
       </header>
 
@@ -232,7 +235,9 @@
       </section>
 
       <footer class="border-t border-slate-800/80 px-6 py-3 text-center text-xs text-slate-500">
-        NetFix · Código abierto (MIT) · 100 % local — no envía datos a ningún servidor
+        <span id="footer-version">NetFix</span> ·
+        <button id="btn-check-updates" class="underline decoration-dotted underline-offset-2 transition hover:text-slate-300">buscar actualizaciones</button>
+        · Código abierto (MIT) · 100 % local — no envía datos a ningún servidor
       </footer>
     </div>
 

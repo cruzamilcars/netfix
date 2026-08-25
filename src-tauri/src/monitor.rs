@@ -16,6 +16,123 @@ use crate::net_ops::{
     read_output_file, run_capture_silent, spawn_capture, temp_path, RunningOs,
 };
 
+// ────────────────────────────── ETW (Windows) ────
+// Bytes de red por PID vía Microsoft-Windows-Kernel-Network.
+// Requiere ejecutar como administrador; sin admin el monitor funciona igual
+// pero sin columnas Rx/Tx por aplicación.
+
+#[cfg(windows)]
+mod etw {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+
+    use ferrisetw::parser::Parser;
+    use ferrisetw::provider::{kernel_providers, Provider};
+    use ferrisetw::schema_locator::SchemaLocator;
+    use ferrisetw::trace::KernelTrace;
+    use ferrisetw::EventRecord;
+
+    static ACC: OnceLock<Mutex<HashMap<u32, (u64, u64)>>> = OnceLock::new();
+    static PREV: OnceLock<Mutex<HashMap<u32, (u64, u64)>>> = OnceLock::new();
+    static HANDLE: OnceLock<Mutex<Option<KernelTrace>>> = OnceLock::new();
+
+    fn map(
+        lock: &'static OnceLock<Mutex<HashMap<u32, (u64, u64)>>>,
+    ) -> &'static Mutex<HashMap<u32, (u64, u64)>> {
+        lock.get_or_init(|| Mutex::new(HashMap::new()))
+    }
+
+    fn handle_lock() -> &'static Mutex<Option<KernelTrace>> {
+        HANDLE.get_or_init(|| Mutex::new(None))
+    }
+
+    fn network_callback(record: &EventRecord, locator: &SchemaLocator) {
+        if let Ok(schema) = locator.event_schema(record) {
+            let pid = record.process_id();
+            let parser = Parser::create(record, &schema);
+            let rx: Option<u32> = parser.try_parse("bytes_received").ok();
+            let tx: Option<u32> = parser.try_parse("bytes_sent").ok();
+            if rx.is_some() || tx.is_some() {
+                if let Ok(mut m) = map(&ACC).lock() {
+                    let e = m.entry(pid).or_insert((0, 0));
+                    e.0 += rx.unwrap_or(0) as u64;
+                    e.1 += tx.unwrap_or(0) as u64;
+                }
+            }
+        }
+    }
+
+    /// Inicia la sesión ETW del kernel (TCP/IP). Falla sin privilegios de admin.
+    pub fn start() -> Result<(), String> {
+        if handle_lock().lock().map(|g| g.is_some()).unwrap_or(false) {
+            return Ok(());
+        }
+        let provider = Provider::kernel(&kernel_providers::TCP_IP_PROVIDER)
+            .add_callback(network_callback)
+            .build();
+        let trace = KernelTrace::new()
+            .named(String::from("NetFixMonitor"))
+            .enable(provider)
+            .start_and_process()
+            .map_err(|e| format!("ETW: {e:?}"))?;
+        *handle_lock().lock().map_err(|_| "Lock ETW")? = Some(trace);
+        Ok(())
+    }
+
+    pub fn stop() {
+        if let Ok(mut guard) = handle_lock().lock() {
+            if let Some(trace) = guard.take() {
+                let _ = trace.stop();
+            }
+        }
+        if let Ok(mut a) = map(&ACC).lock() {
+            a.clear();
+        }
+        if let Ok(mut p) = map(&PREV).lock() {
+            p.clear();
+        }
+    }
+
+    pub fn active() -> bool {
+        handle_lock().lock().map(|g| g.is_some()).unwrap_or(false)
+    }
+
+    /// Delta de (rx, tx) del PID desde el último tick.
+    pub fn delta_for(pid: u32) -> (u64, u64) {
+        let cur = map(&ACC)
+            .lock()
+            .ok()
+            .and_then(|m| m.get(&pid).copied())
+            .unwrap_or((0, 0));
+        let prev = map(&PREV)
+            .lock()
+            .ok()
+            .and_then(|mut m| m.insert(pid, cur))
+            .unwrap_or((0, 0));
+        (
+            cur.0.saturating_sub(prev.0),
+            cur.1.saturating_sub(prev.1),
+        )
+    }
+}
+
+#[cfg(not(windows))]
+mod etw {
+    pub fn start() -> Result<(), String> {
+        Err("ETW solo está disponible en Windows".into())
+    }
+    pub fn stop() {}
+    pub fn active() -> bool {
+        false
+    }
+    pub fn delta_for(_pid: u32) -> (u64, u64) {
+        (0, 0)
+    }
+    pub fn has_data() -> bool {
+        false
+    }
+}
+
 pub struct MonitorState {
     pub running: Arc<AtomicBool>,
     pub child: Mutex<Option<Child>>,
@@ -115,15 +232,19 @@ fn windows_persistent_script(interval_ms: u64) -> String {
 }
 
 /// Parsea una línea JSON de PowerShell a TrafficSnapshot.
+/// Si ETW está activo, añade los deltas de bytes por PID a cada app.
 fn parse_snapshot_json(line: &str) -> Result<TrafficSnapshot, String> {
     let value: serde_json::Value =
         serde_json::from_str(line).map_err(|e| format!("JSON inválido: {e}"))?;
     let mut apps = Vec::new();
+    let etw_on = etw::active();
     if let Some(arr) = value.get("apps").and_then(|v| v.as_array()) {
         for item in arr {
             let num = |k: &str| -> u64 { item.get(k).and_then(|v| v.as_u64()).unwrap_or(0) };
+            let pid = num("pid") as u32;
+            let (rx, tx) = if etw_on { etw::delta_for(pid) } else { (0, 0) };
             apps.push(AppTraffic {
-                pid: num("pid") as u32,
+                pid,
                 name: item
                     .get("name")
                     .and_then(|v| v.as_str())
@@ -135,8 +256,8 @@ fn parse_snapshot_json(line: &str) -> Result<TrafficSnapshot, String> {
                     .and_then(|v| v.as_str())
                     .unwrap_or("")
                     .to_string(),
-                rx: 0,
-                tx: 0,
+                rx,
+                tx,
             });
         }
     }
@@ -374,6 +495,16 @@ pub fn start_monitor(
     let os = RunningOs::detect();
 
     if os == RunningOs::Windows {
+        // Bytes por aplicación vía ETW (solo con privilegios de administrador)
+        match etw::start() {
+            Ok(()) => log(&app, "info", "ETW activo: se mostrarán bytes ↓/↑ por aplicación."),
+            Err(e) => log(
+                &app,
+                "warn",
+                format!("ETW no disponible (sin permisos de administrador): {e} — el monitor funcionará sin Rx/Tx por app."),
+            ),
+        }
+
         // Windows: un único proceso PowerShell persistente emite un JSON por
         // línea cada 1.6 s (mucho más ligero que lanzar PS en cada tick).
         let script = windows_persistent_script(POLL_INTERVAL_MS);
@@ -464,6 +595,7 @@ pub fn stop_monitor(app: AppHandle, state: State<'_, MonitorState>) -> Result<()
             }
             *guard = None;
         }
+        etw::stop();
         log(&app, "info", "Monitor de tráfico detenido.");
     }
     Ok(())

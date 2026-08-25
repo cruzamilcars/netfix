@@ -100,6 +100,13 @@ interface QosResult {
   needs_restart: boolean;
 }
 
+interface UpdateInfo {
+  current: string;
+  latest: string;
+  update_available: boolean;
+  url: string;
+}
+
 const CONFIRM_TEXT: Record<Action, string> = {
   renew_ip:
     "Se liberará tu dirección IP actual y se solicitará una nueva. Tu conexión se interrumpirá unos segundos. Además, el sistema pedirá permisos de administrador.",
@@ -828,6 +835,18 @@ async function init() {
     osChip.textContent = `${info.name} · ${info.detail}`;
     const isWin = info.name === "Windows";
     osChip.classList.toggle("border-emerald-500/40", isWin);
+
+    // Chip de administrador (solo Windows): ETW y QoS mejoran con privilegios
+    if (isWin) {
+      const admin = await invoke<boolean>("is_admin");
+      if (!admin) {
+        ($("#btn-admin") as HTMLButtonElement).classList.remove("hidden");
+      }
+    }
+
+    // Versión en el footer
+    const ver = await invoke<string>("get_app_version");
+    ($("#footer-version") as HTMLElement).textContent = `NetFix v${ver}`;
   } catch {
     osChip.textContent = "Sistema no detectado";
   }
@@ -907,6 +926,37 @@ $("#btn-history-csv").addEventListener("click", () => void exportHistoryCsv());
 // Prioridad
 $("#btn-qos-apply").addEventListener("click", () => void applyQos());
 $("#btn-qos-clear").addEventListener("click", () => void clearQos());
+
+// Reiniciar como administrador (Windows)
+$("#btn-admin").addEventListener("click", () => {
+  void (async () => {
+    try {
+      await invoke("relaunch_as_admin");
+    } catch (e) {
+      appendLog("error", String(e));
+    }
+  })();
+});
+
+// Buscar actualizaciones (solo a petición del usuario)
+$("#btn-check-updates").addEventListener("click", () => {
+  void (async () => {
+    appendLog("info", "Buscando actualizaciones en GitHub Releases…");
+    try {
+      const u = await invoke<UpdateInfo>("check_updates");
+      if (u.update_available) {
+        appendLog(
+          "success",
+          `Actualización disponible: ${u.latest} (tienes ${u.current}) — descarga en ${u.url}`
+        );
+      } else {
+        appendLog("info", `Estás en la última versión (${u.current}).`);
+      }
+    } catch (e) {
+      appendLog("error", String(e));
+    }
+  })();
+});
 
 // Atajos de teclado
 const TAB_ORDER: TabId[] = ["actions", "diag", "monitor", "history", "qos"];
