@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>NetFix — Diagnose, repair and monitor your network</title>
+<meta name="description" content="Open-source desktop app to fix IP/DNS/Winsock issues, watch per-app traffic live, inspect browser history and prioritize game traffic. Rust + Tauri 2, ~6 MB, 100% local." />
+<style>
+  :root { --bg:#0a0f1a; --card:#111827; --border:#1f2937; --cyan:#22d3ee; --text:#e2e8f0; --muted:#94a3b8; }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { background:var(--bg); color:var(--text); font-family:'Segoe UI',system-ui,sans-serif; line-height:1.6; }
+  .wrap { max-width:1000px; margin:0 auto; padding:0 24px; }
+  header { border-bottom:1px solid var(--border); padding:20px 0; }
+  .logo { display:flex; align-items:center; gap:12px; }
+  .logo h1 { font-size:22px; }
+  .logo span { color:var(--muted); font-size:13px; display:block; }
+  nav { margin-left:auto; display:flex; gap:20px; font-size:14px; }
+  nav a { color:var(--muted); text-decoration:none; }
+  nav a:hover { color:var(--cyan); }
+  .hero { text-align:center; padding:72px 0 48px; }
+  .hero h2 { font-size:44px; line-height:1.15; letter-spacing:-.02em; }
+  .hero h2 em { color:var(--cyan); font-style:normal; }
+  .hero p { color:var(--muted); max-width:640px; margin:18px auto 32px; font-size:17px; }
+  .cta { display:flex; gap:14px; justify-content:center; flex-wrap:wrap; }
+  .btn { padding:12px 26px; border-radius:10px; text-decoration:none; font-weight:600; font-size:15px; transition:.15s; }
+  .btn-primary { background:var(--cyan); color:#06121a; }
+  .btn-primary:hover { filter:brightness(1.1); }
+  .btn-ghost { border:1px solid var(--border); color:var(--text); }
+  .btn-ghost:hover { border-color:var(--cyan); }
+  .downloads { display:flex; gap:12px; justify-content:center; flex-wrap:wrap; margin-top:26px; font-size:13px; }
+  .dl { color:var(--muted); border:1px solid var(--border); padding:8px 16px; border-radius:8px; text-decoration:none; }
+  .dl:hover { color:var(--cyan); border-color:var(--cyan); }
+  .shot { margin:40px auto 0; max-width:900px; border:1px solid var(--border); border-radius:14px; overflow:hidden; }
+  .shot img { width:100%; display:block; }
+  section { padding:56px 0; }
+  h3 { font-size:28px; margin-bottom:24px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:16px; }
+  .card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:22px; }
+  .card b { color:#fff; display:block; margin-bottom:6px; }
+  .card p { color:var(--muted); font-size:14px; }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  th,td { text-align:left; padding:10px 12px; border-bottom:1px solid var(--border); }
+  th { color:var(--muted); font-weight:600; font-size:12px; text-transform:uppercase; letter-spacing:.05em; }
+  td.yes { color:#34d399; } td.no { color:#f87171; } td.warn { color:#fbbf24; }
+  .note { background:#0d1424; border:1px solid var(--border); border-radius:12px; padding:20px; color:var(--muted); font-size:14px; }
+  footer { border-top:1px solid var(--border); padding:28px 0; color:var(--muted); font-size:13px; text-align:center; }
+  footer a { color:var(--cyan); text-decoration:none; }
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap logo">
+    <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#22d3ee" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="5" r="2.4"/><circle cx="5" cy="19" r="2.4"/><circle cx="19" cy="19" r="2.4"/>
+      <path d="M12 7.4v3.1M5 16.6v-2.1M19 16.6v-2.1M12 10.5 5.6 16.4M12 10.5l6.4 5.9"/><circle cx="12" cy="17" r="1.9"/>
+    </svg>
+    <div><h1>NetFix</h1><span>Network diagnostics &amp; repair</span></div>
+    <nav>
+      <a href="#features">Features</a>
+      <a href="#compare">Compare</a>
+      <a href="https://github.com/cruzamilcars/netfix">GitHub</a>
+      <a href="https://github.com/cruzamilcars/netfix/releases">Releases</a>
+    </nav>
+  </div>
+</header>
+
+<div class="wrap hero">
+  <h2>Stop googling <em>"how to fix my internet"</em></h2>
+  <p>Renew your IP, flush DNS, deep-reset Winsock, watch per-app traffic live and prioritize game traffic — from one native app that never phones home.</p>
+  <div class="cta">
+    <a class="btn btn-primary" href="https://github.com/cruzamilcars/netfix/releases/latest" id="btn-main-download">Download for Windows</a>
+    <a class="btn btn-ghost" href="https://github.com/cruzamilcars/netfix#quick-win--30-seconds">See how it works</a>
+  </div>
+  <div class="downloads">
+    <a class="dl" href="https://github.com/cruzamilcars/netfix/releases/latest" data-asset="x64-setup.exe">Windows installer</a>
+    <a class="dl" href="https://github.com/cruzamilcars/netfix/releases/latest" data-asset="netfix.exe">Windows portable</a>
+    <a class="dl" href="https://github.com/cruzamilcars/netfix/releases/latest" data-asset="AppImage">Linux AppImage</a>
+    <a class="dl" href="https://github.com/cruzamilcars/netfix/releases/latest" data-asset="amd64.deb">Linux .deb</a>
+    <span class="dl" style="opacity:.55">macOS — soon</span>
+  </div>
+  <div class="shot"><img src="demo.gif" alt="NetFix demo" /></div>
+</div>
+
+<section id="features"><div class="wrap">
+  <h3>Five tabs, zero incantations</h3>
+  <div class="grid">
+    <div class="card"><b>🔧 Repair</b><p>Renew IP · flush DNS · deep Winsock/TCP-IP reset with per-OS command plans and automatic elevation.</p></div>
+    <div class="card"><b>🩺 Diagnose</b><p>Interfaces, Wi-Fi signal/channel/band, ping with latency stats, live-streaming traceroute, DNS lookup.</p></div>
+    <div class="card"><b>📊 Monitor</b><p>Per-app connections and bandwidth (ETW), live interface speed ↓/↑, remote endpoints, kill button.</p></div>
+    <div class="card"><b>🗂 History</b><p>DNS cache plus Chrome/Edge/Brave/Opera/Firefox/Safari local history — read-only copies, CSV export.</p></div>
+    <div class="card"><b>🚀 Priority</b><p>QoS per app: DSCP 46 policy on Windows, HTB+cgroup on Linux. Your game packets first.</p></div>
+    <div class="card"><b>🔒 Private</b><p>No telemetry, no analytics, no network calls unless you ask for updates. Verify it in the source.</p></div>
+  </div>
+</div></section>
+
+<section id="compare"><div class="wrap">
+  <h3>Why not just use commands?</h3>
+  <table>
+    <tr><th></th><th>Manual commands</th><th>Wireshark</th><th>NetFix</th></tr>
+    <tr><td>Fix connectivity</td><td>memorize 10+ commands</td><td class="no">✗</td><td class="yes">one click</td></tr>
+    <tr><td>Which app uses the network</td><td>netstat -bno + Task Manager</td><td class="warn">steep curve</td><td class="yes">live table + kill</td></tr>
+    <tr><td>Browser history from local DBs</td><td>manual SQLite</td><td class="no">✗</td><td class="yes">all major browsers</td></tr>
+    <tr><td>Install size</td><td>—</td><td>100+ MB</td><td class="yes">~6 MB portable</td></tr>
+  </table>
+</div></section>
+
+<section><div class="wrap note">
+  <b style="color:#fff">Privacy by design.</b> NetFix is a local tool: it runs OS commands on your machine and reads local databases. It makes no network requests unless you click “check for updates”. MIT licensed, fully auditable.
+</div></section>
+
+<footer>
+  <div class="wrap">
+    MIT licensed · <a href="https://github.com/cruzamilcars/netfix">source code</a> · built with Rust + Tauri 2 ·
+    <a href="README.es.md">documentación en español</a>
+  </div>
+</footer>
+
+<script>
+// Detect platform for the main CTA
+(function(){
+  const ua = navigator.userAgent.toLowerCase();
+  let label = "Download", asset = "x64-setup.exe";
+  if (ua.includes("linux")) { label = "Download for Linux"; asset = "AppImage"; }
+  else if (ua.includes("mac")) { label = "macOS build coming soon"; }
+  else { label = "Download for Windows"; }
+  const b = document.getElementById("btn-main-download");
+  b.textContent = label;
+})();
+// Resolve download links against the latest release assets
+fetch("https://api.github.com/repos/cruzamilcars/netfix/releases/latest", {headers:{Accept:"application/vnd.github+json"}})
+  .then(r => r.json())
+  .then(rel => {
+    document.querySelectorAll(".dl[data-asset]").forEach(a => {
+      const match = (rel.assets || []).find(x => x.name.includes(a.dataset.asset));
+      if (match) a.href = match.browser_download_url;
+    });
+  }).catch(() => {});
+</script>
+</body>
+</html>

@@ -6,7 +6,7 @@ mod net_ops;
 mod qos;
 mod wifi;
 
-use admin::{check_updates, get_app_version, is_admin, relaunch_as_admin};
+use admin::{check_updates, download_latest_release, get_app_version, is_admin, relaunch_as_admin};
 // generate_handler referencia estos símbolos a través del macro __cmd__*
 #[allow(unused_imports)]
 use diag::{dns_lookup, get_network_info, ping_host, trace_route};
@@ -30,6 +30,8 @@ pub fn run() {
             check_updates,
             get_app_version,
             get_wifi_info,
+            get_network_info,
+            download_latest_release,
             ping_host,
             trace_route,
             dns_lookup,

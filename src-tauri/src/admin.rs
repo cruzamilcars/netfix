@@ -154,6 +154,135 @@ pub fn get_app_version() -> String {
     env!("CARGO_PKG_VERSION").to_string()
 }
 
+/// Elige el asset correcto de una release según la plataforma.
+/// Windows prefiere el instalador NSIS; Linux, el AppImage portátil.
+fn pick_asset<'a>(names: Vec<&'a str>, os: &str) -> Option<String> {
+    let wanted: &[&str] = match os {
+        "windows" => &["x64-setup.exe"],
+        "linux" => &["AppImage"],
+        _ => return None,
+    };
+    for marker in wanted {
+        for n in &names {
+            if n.contains(marker) {
+                return Some((*n).to_string());
+            }
+        }
+    }
+    None
+}
+
+fn downloads_dir() -> Result<std::path::PathBuf, String> {
+    let home = std::env::var("USERPROFILE")
+        .or_else(|_| std::env::var("HOME"))
+        .map_err(|_| "No se pudo determinar la carpeta del usuario".to_string())?;
+    let dl = std::path::PathBuf::from(&home).join("Downloads");
+    Ok(if dl.exists() { dl } else { PathBuf::from(home) })
+}
+
+use std::path::PathBuf;
+
+/// Consulta la última release, elige el binario para esta plataforma,
+/// lo descarga a Descargas y devuelve la ruta completa.
+#[tauri::command]
+pub fn download_latest_release(app: AppHandle) -> Result<String, String> {
+    let os_key = match crate::net_ops::RunningOs::detect() {
+        crate::net_ops::RunningOs::Windows => "windows",
+        crate::net_ops::RunningOs::Linux => "linux",
+        crate::net_ops::RunningOs::Macos => {
+            return Err(
+                "macOS aún no tiene builds publicados. Sigue el repo para enterarte del primero.".into(),
+            );
+        }
+        crate::net_ops::RunningOs::Other => return Err("Plataforma no soportada.".into()),
+    };
+
+    let out = temp_path("netfix_upd", "log");
+    let code = run_capture_silent(
+        &[
+            "curl",
+            "-s",
+            "-m",
+            "15",
+            "-H",
+            "User-Agent: netfix-app",
+            "-H",
+            "Accept: application/vnd.github+json",
+            "https://api.github.com/repos/cruzamilcars/netfix/releases/latest",
+        ],
+        &out,
+    )
+    .map_err(|_| "No se pudo consultar GitHub Releases.".to_string())?;
+    if code != 0 {
+        return Err(format!("GitHub respondió con código {code}."));
+    }
+    let content = read_output_file(&out);
+    let v: serde_json::Value =
+        serde_json::from_str(&content).map_err(|_| "Respuesta inválida de GitHub.".to_string())?;
+
+    let tag = v
+        .get("tag_name")
+        .and_then(|t| t.as_str())
+        .unwrap_or("?")
+        .to_string();
+    let assets = v
+        .get("assets")
+        .and_then(|a| a.as_array())
+        .ok_or_else(|| "La respuesta no incluye assets.".to_string())?;
+    let names: Vec<&str> = assets
+        .iter()
+        .filter_map(|a| a.get("name").and_then(|n| n.as_str()))
+        .collect();
+    let chosen = pick_asset(names.clone(), os_key)
+        .ok_or_else(|| format!("No hay un binario para {os_key} en la release {tag}"))?;
+    let url = assets
+        .iter()
+        .find(|a| a.get("name").and_then(|n| n.as_str()) == Some(chosen.as_str()))
+        .and_then(|a| a.get("browser_download_url").and_then(|u| u.as_str()))
+        .ok_or_else(|| "No se encontró la URL de descarga.".to_string())?
+        .to_string();
+
+    let dest = downloads_dir()?.join(&chosen);
+    log(&app, "info", format!("Descargando {chosen}…"));
+
+    let parts: Vec<String> = vec![
+        "curl".into(),
+        "-L".into(),
+        "-m".into(),
+        "600".into(),
+        "--retry".into(),
+        "2".into(),
+        "-o".into(),
+        dest.display().to_string(),
+        url,
+    ];
+    let log_file = temp_path("netfix_dl", "log");
+    let mut child = spawn_capture(&parts, &log_file)
+        .map_err(|e| format!("No se pudo iniciar curl: {e}"))?;
+    let dl_code = crate::net_ops::wait_with_timeout(&mut child, 600)
+        .ok_or_else(|| "La descarga agotó el tiempo límite (10 min).".to_string())?;
+    let _ = read_output_file(&log_file);
+    if dl_code != 0 {
+        let _ = std::fs::remove_file(&dest);
+        return Err(format!("La descarga falló (código {dl_code})."));
+    }
+    let size = std::fs::metadata(&dest).map(|m| m.len()).unwrap_or(0);
+    if size == 0 {
+        let _ = std::fs::remove_file(&dest);
+        return Err("El archivo descargado está vacío.".into());
+    }
+
+    let shown = dest.display().to_string();
+    log(&app, "success", format!("Descargado: {shown}"));
+    #[cfg(windows)]
+    {
+        // Abre el Explorador con el archivo seleccionado (el código es 1 aunque salga bien)
+        let sel = temp_path("netfix_open", "log");
+        let _ = run_capture_silent(&["explorer", &format!("/select,{}", shown)], &sel);
+    }
+    Ok(shown)
+}
+
 // ────────────────────────────── Tests ────
 
 #[cfg(test)]
@@ -174,5 +303,25 @@ mod tests {
     fn version_parsing_tolerant() {
         assert_eq!(parse_version("v1.2.3"), vec![1, 2, 3]);
         assert_eq!(parse_version("0.4"), vec![0, 4]);
+    }
+
+    #[test]
+    fn asset_selection() {
+        let names = [
+            "NetFix_0.5.0_amd64.AppImage",
+            "NetFix_0.5.0_amd64.deb",
+            "NetFix_0.5.0_x64-setup.exe",
+            "NetFix_0.5.0_x64_en-US.msi",
+            "netfix.exe",
+        ];
+        assert_eq!(
+            pick_asset(names.to_vec(), "windows").as_deref(),
+            Some("NetFix_0.5.0_x64-setup.exe")
+        );
+        assert_eq!(
+            pick_asset(names.to_vec(), "linux").as_deref(),
+            Some("NetFix_0.5.0_amd64.AppImage")
+        );
+        assert_eq!(pick_asset(names.to_vec(), "macos"), None);
     }
 }
