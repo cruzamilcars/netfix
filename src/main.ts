@@ -146,6 +146,65 @@ let historyEntries: BrowserEntry[] = [];
 // Informe de diagnóstico acumulado (para exportar .txt)
 const diagReportLines: string[] = [];
 
+// ────────────────────────── Offline / sin conexión ──────────────────────────
+
+function isLocalHost(host: string): boolean {
+  const h = host.trim().toLowerCase();
+  if (!h) return false;
+  if (h === "localhost" || h === "127.0.0.1" || h === "::1" || h === "0.0.0.0") return true;
+  if (h.startsWith("192.168.") || h.startsWith("10.")) return true;
+  // 172.16.0.0/12
+  if (h.startsWith("172.")) {
+    const second = Number(h.split(".")[1]);
+    if (!Number.isNaN(second) && second >= 16 && second <= 31) return true;
+  }
+  return false;
+}
+
+let offlineBannerDismissed = false;
+
+function updateOfflineBanner(showLog = false) {
+  const banner = document.getElementById("offline-banner") as HTMLDivElement | null;
+  if (!banner) return;
+  const offline = !navigator.onLine;
+  const dismissed = sessionStorage.getItem("offline-banner-dismissed") === "1" || offlineBannerDismissed;
+  if (offline && !dismissed) {
+    banner.classList.remove("hidden");
+  } else {
+    banner.classList.add("hidden");
+  }
+
+  // Hint visual en controles que requieren red: no se deshabilitan (127.0.0.1 sigue funcionando),
+  // solo se añade tooltip y se atenúa levemente.
+  document.querySelectorAll<HTMLElement>("[data-requires-net]").forEach((el) => {
+    if (offline) {
+      el.title = "Sin conexión a internet — solo funcionará con hosts locales (localhost, 127.0.0.1)";
+      el.classList.add("opacity-70");
+    } else {
+      el.title = "";
+      el.classList.remove("opacity-70");
+    }
+  });
+
+  if (showLog) {
+    if (offline) {
+      appendLog("warn", "Sin conexión a internet detectada — las herramientas de reparación locales (Renovar IP, Limpiar DNS, Reseteo Profundo) siguen disponibles. Ping/Traceroute/NSLookup y actualizaciones requieren internet.");
+    } else {
+      appendLog("info", "Conexión a internet restablecida.");
+      // Al volver online, permite mostrar el banner de nuevo si se desconecta
+      sessionStorage.removeItem("offline-banner-dismissed");
+      offlineBannerDismissed = false;
+    }
+  }
+}
+
+function dismissOfflineBanner() {
+  offlineBannerDismissed = true;
+  sessionStorage.setItem("offline-banner-dismissed", "1");
+  const banner = document.getElementById("offline-banner") as HTMLDivElement | null;
+  banner?.classList.add("hidden");
+}
+
 function stamp(): string {
   return new Date().toLocaleTimeString("es-ES", { hour12: false });
 }
@@ -358,24 +417,34 @@ async function showWifiInfo() {
 async function doPing() {
   const btn = $("#btn-ping") as HTMLButtonElement;
   const box = $("#ping-out") as HTMLDivElement;
+  const host = hostValue("#in-ping-host");
+  if (!navigator.onLine && !isLocalHost(host)) {
+    appendLog("warn", `Sin conexión a internet — el ping a "${host}" requiere internet. Prueba con 127.0.0.1 para verificar la pila local.`);
+    box.innerHTML = "";
+    box.append(cardRow("Sin conexión", "Esta prueba requiere internet. Las herramientas de reparación locales siguen disponibles."));
+    // Permite igualmente intentar el ping (mostrará el error del sistema), pero ya avisamos
+  }
   setBtnBusy(btn, true);
   box.innerHTML = "";
   box.append(spinnerEl());
   try {
-    const r = await invoke<PingResult>("ping_host", { host: hostValue("#in-ping-host") });
+    const r = await invoke<PingResult>("ping_host", { host });
     box.innerHTML = "";
     const received = r.packets_received ?? 0;
     box.append(cardRow("Paquetes recibidos", `${received} / 4`));
     if (r.avg_ms != null) box.append(cardRow("Latencia media", `${r.avg_ms.toFixed(1)} ms`));
-    if (received === 0) box.append(cardRow("Estado", "Sin respuesta — revisa la consola para el detalle."));
+    if (received === 0) {
+      const offlineHint = !navigator.onLine && !isLocalHost(host) ? " (sin conexión a internet)" : "";
+      box.append(cardRow("Estado", `Sin respuesta${offlineHint} — revisa la consola para el detalle.`));
+    }
     diagAdd(
-      `Ping ${hostValue("#in-ping-host")}`,
+      `Ping ${host}`,
       `Recibidos: ${received}/4${r.avg_ms != null ? ` · Latencia media: ${r.avg_ms.toFixed(1)} ms` : ""}`
     );
   } catch (e) {
     box.innerHTML = "";
     box.append(cardRow("Error", String(e)));
-    diagAdd(`Ping ${hostValue("#in-ping-host")}`, `Error: ${e}`);
+    diagAdd(`Ping ${host}`, `Error: ${e}`);
   } finally {
     setBtnBusy(btn, false);
   }
@@ -383,12 +452,20 @@ async function doPing() {
 
 async function doTrace() {
   const btn = $("#btn-trace") as HTMLButtonElement;
+  const host = hostValue("#in-trace-host");
+  if (!navigator.onLine && !isLocalHost(host)) {
+    appendLog("warn", `Sin conexión a internet — el traceroute a "${host}" requiere internet.`);
+  }
   setBtnBusy(btn, true);
   try {
-    await invoke("trace_route", { host: hostValue("#in-trace-host") });
+    await invoke("trace_route", { host });
     appendLog("success", "Traceroute finalizado.");
   } catch (e) {
-    appendLog("error", String(e));
+    const msg = String(e);
+    if (!navigator.onLine && !isLocalHost(host) && !msg.toLowerCase().includes("sin conexión")) {
+      appendLog("warn", "Parece que no hay conexión. Las herramientas de reparación locales siguen disponibles.");
+    }
+    appendLog("error", msg);
   } finally {
     setBtnBusy(btn, false);
   }
@@ -396,9 +473,13 @@ async function doTrace() {
 
 async function doNslookup() {
   const btn = $("#btn-nslookup") as HTMLButtonElement;
+  const host = hostValue("#in-nslookup-host");
+  if (!navigator.onLine && !isLocalHost(host)) {
+    appendLog("warn", `Sin conexión a internet — la consulta DNS de "${host}" requiere internet.`);
+  }
   setBtnBusy(btn, true);
   try {
-    await invoke("dns_lookup", { host: hostValue("#in-nslookup-host") });
+    await invoke("dns_lookup", { host });
   } catch (e) {
     appendLog("error", String(e));
   } finally {
@@ -811,6 +892,18 @@ async function clearQos() {
 // ────────────────────────── Init ──────────────────────────
 
 async function init() {
+  // Banner offline inmediato (no espera a Tauri)
+  updateOfflineBanner(false);
+  window.addEventListener("online", () => updateOfflineBanner(true));
+  window.addEventListener("offline", () => updateOfflineBanner(true));
+  document.getElementById("btn-offline-dismiss")?.addEventListener("click", dismissOfflineBanner);
+
+  // Si se carga sin internet, avisa una vez y confirma que lo local sigue funcionando
+  if (!navigator.onLine) {
+    // pequeño delay para que la consola exista
+    setTimeout(() => updateOfflineBanner(true), 300);
+  }
+
   await listen<LogEvent>("log", (event) => {
     appendLog(event.payload.level, event.payload.message);
   });
@@ -830,29 +923,44 @@ async function init() {
     renderMonitor();
   });
 
+  // Cada invoke aislado: si uno falla (offline, permisos), los demás siguen
   try {
     const info = await invoke<OsInfo>("get_os_info");
     osChip.textContent = `${info.name} · ${info.detail}`;
     const isWin = info.name === "Windows";
     osChip.classList.toggle("border-emerald-500/40", isWin);
 
-    // Chip de administrador (solo Windows): ETW y QoS mejoran con privilegios
     if (isWin) {
-      const admin = await invoke<boolean>("is_admin");
-      if (!admin) {
-        ($("#btn-admin") as HTMLButtonElement).classList.remove("hidden");
+      try {
+        const admin = await invoke<boolean>("is_admin");
+        if (!admin) {
+          ($("#btn-admin") as HTMLButtonElement).classList.remove("hidden");
+        }
+      } catch {
+        /* ignora — no crítico y no requiere internet */
       }
     }
-
-    // Versión en el footer
-    const ver = await invoke<string>("get_app_version");
-    ($("#footer-version") as HTMLElement).textContent = `NetFix v${ver}`;
   } catch {
     osChip.textContent = "Sistema no detectado";
   }
 
-  appendLog("info", "NetFix listo. Selecciona una pestaña para comenzar.");
-  void loadBrowsers();
+  try {
+    const ver = await invoke<string>("get_app_version");
+    ($("#footer-version") as HTMLElement).textContent = `NetFix v${ver}`;
+  } catch {
+    ($("#footer-version") as HTMLElement).textContent = `NetFix`;
+  }
+
+  // Mensaje inicial según conectividad
+  if (navigator.onLine) {
+    appendLog("info", "NetFix listo. Selecciona una pestaña para comenzar.");
+  } else {
+    appendLog("info", "NetFix listo (modo sin conexión). Las acciones de reparación funcionan sin internet.");
+  }
+  // No esperamos a esto: no requiere internet, pero puede tardar leyendo SQLite
+  void loadBrowsers().catch(() => appendLog("warn", "No se pudo cargar el historial de navegadores."));
+  // Refresca el estado offline por si navigator.onLine cambió durante init
+  updateOfflineBanner(false);
 }
 
 document.querySelectorAll<HTMLButtonElement>("button[data-action]").forEach((btn) => {
@@ -941,6 +1049,11 @@ $("#btn-admin").addEventListener("click", () => {
 // Buscar actualizaciones (solo a petición del usuario)
 $("#btn-check-updates").addEventListener("click", () => {
   void (async () => {
+    if (!navigator.onLine) {
+      appendLog("warn", "Sin conexión a internet — la búsqueda de actualizaciones requiere internet. Las herramientas de reparación locales siguen disponibles.");
+      appendLog("info", "Conéctate y vuelve a intentarlo, o descarga manualmente desde github.com/cruzamilcars/netfix/releases");
+      return;
+    }
     appendLog("info", "Buscando actualizaciones en GitHub Releases…");
     try {
       const u = await invoke<UpdateInfo>("check_updates");
@@ -949,11 +1062,49 @@ $("#btn-check-updates").addEventListener("click", () => {
           "success",
           `Actualización disponible: ${u.latest} (tienes ${u.current}) — descarga en ${u.url}`
         );
+        // Mostrar botón de descarga
+        ($("#btn-download-update") as HTMLButtonElement).style.display = "inline";
+        ($("#download-update-area") as HTMLElement).classList.remove("hidden");
+        ($("#download-update-status") as HTMLElement).textContent = "";
       } else {
         appendLog("info", `Estás en la última versión (${u.current}).`);
+        ($("#btn-download-update") as HTMLButtonElement).style.display = "none";
+        ($("#download-update-area") as HTMLElement).classList.add("hidden");
       }
     } catch (e) {
+      const msg = String(e);
+      // Mensaje offline amigable si el backend ya lo detectó
+      if (!navigator.onLine && !msg.toLowerCase().includes("sin conexión")) {
+        appendLog("warn", "Sin conexión a internet — no se pudo contactar con GitHub. Las herramientas de reparación locales siguen disponibles.");
+      }
+      appendLog("error", msg);
+    }
+  })();
+});
+
+// Descargar actualización directamente
+$("#btn-download-update").addEventListener("click", () => {
+  void (async () => {
+    if (!navigator.onLine) {
+      appendLog("warn", "Sin conexión a internet — la descarga requiere internet.");
+      ($("#download-update-status") as HTMLElement).textContent = "Sin conexión";
+      return;
+    }
+    const statusEl = $("#download-update-status") as HTMLElement;
+    const btn = $("#btn-download-update") as HTMLButtonElement;
+    btn.disabled = true;
+    btn.textContent = "Descargando…";
+    statusEl.textContent = "Descargando binario…";
+    try {
+      const path = await invoke<string>("download_latest_release");
+      statusEl.textContent = `¡Descargado en ${path}!`;
+      appendLog("success", `Actualización descargada: ${path}`);
+    } catch (e) {
+      statusEl.textContent = `Error: ${e}`;
       appendLog("error", String(e));
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "⬇ Descargar última versión";
     }
   })();
 });

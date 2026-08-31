@@ -4,6 +4,41 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>NetFix — Restablecer red</title>
+    <!-- Fallback instantáneo si el bundle no carga (ej. WebView muestra ERR_INTERNET_DISCONNECTED).
+         NetFix es 100% offline: el bundle está embebido y no necesita internet. -->
+    <script>
+      // Si tras 3 s el JS principal no ha ocultado este fallback, muéstralo.
+      // Cubre el caso "no pudo obtener acceso a esta página" de WebView cuando
+      // la ventana intenta cargar un recurso remoto — aquí no hay ninguno.
+      (function () {
+        var timeout = setTimeout(function () {
+          var fb = document.getElementById("load-fallback");
+          var app = document.getElementById("app");
+          if (fb && app && getComputedStyle(app).display === "none") {
+            fb.style.display = "block";
+          } else if (fb && !document.getElementById("log")) {
+            fb.style.display = "block";
+          }
+        }, 3000);
+        window.addEventListener("DOMContentLoaded", function () {
+          // Si el main.ts arrancó, cancela el fallback
+          setTimeout(function () {
+            var log = document.getElementById("log");
+            var fb = document.getElementById("load-fallback");
+            if (log && fb) {
+              clearTimeout(timeout);
+              fb.style.display = "none";
+            }
+          }, 500);
+        });
+        window.addEventListener("error", function (e) {
+          if (e && e.message && e.message.indexOf("Failed to fetch") !== -1) {
+            var fb = document.getElementById("load-fallback");
+            if (fb) fb.style.display = "block";
+          }
+        });
+      })();
+    </script>
   </head>
   <body>
     <div id="app" class="flex min-h-screen flex-col bg-slate-950 text-slate-200">
@@ -30,6 +65,20 @@
           </button>
         </div>
       </header>
+
+      <!-- Banner offline: visible solo sin internet. Las acciones locales siguen funcionando -->
+      <div id="offline-banner" class="hidden">
+        <div class="mx-auto flex max-w-5xl items-start gap-3 bg-amber-500/10 px-6 py-3 text-sm leading-snug text-amber-200">
+          <span class="mt-1 h-2 w-2 shrink-0 animate-pulse rounded-full bg-amber-400"></span>
+          <div>
+            <strong>Modo sin conexión</strong> — No hay acceso a internet. Las herramientas de
+            reparación <em>Renovar IP, Limpiar DNS y Reseteo Profundo</em> funcionan igualmente porque
+            usan comandos locales del sistema. <em>Ping, Traceroute, NSLookup</em> y
+            <em>buscar actualizaciones</em> requieren internet.
+          </div>
+          <button id="btn-offline-dismiss" class="ml-auto shrink-0 rounded border border-amber-500/30 px-2 py-1 text-xs text-amber-300 hover:bg-amber-500/10" title="Ocultar hasta que cambie la conexión">Ocultar</button>
+        </div>
+      </div>
 
       <nav class="sticky top-0 z-40 border-b border-slate-800/80 bg-slate-950/90 backdrop-blur">
         <div class="mx-auto flex max-w-5xl gap-1 overflow-x-auto px-6 py-2">
@@ -104,29 +153,29 @@
 
             <div class="card">
               <h2 class="card-title">Ping</h2>
-              <p class="card-desc">Comprueba la latencia hacia un host (4 paquetes).</p>
+              <p class="card-desc">Comprueba la latencia hacia un host (4 paquetes). <span class="offline-hint text-amber-300">Requiere internet si el host es externo.</span></p>
               <div class="flex gap-2">
                 <input id="in-ping-host" class="input flex-1" placeholder="ej. google.com" value="google.com" />
-                <button id="btn-ping" class="btn-primary">Ping</button>
+                <button id="btn-ping" class="btn-primary" data-requires-net="true">Ping</button>
               </div>
               <div id="ping-out" class="mt-3"></div>
             </div>
 
             <div class="card">
               <h2 class="card-title">Traceroute</h2>
-              <p class="card-desc">Ruta de paquetes hacia el host (hasta 20 saltos, salida en consola).</p>
+              <p class="card-desc">Ruta de paquetes hacia el host (hasta 20 saltos, salida en consola). <span class="offline-hint text-amber-300">Requiere internet.</span></p>
               <div class="flex gap-2">
                 <input id="in-trace-host" class="input flex-1" placeholder="ej. google.com" value="google.com" />
-                <button id="btn-trace" class="btn-primary">Traceroute</button>
+                <button id="btn-trace" class="btn-primary" data-requires-net="true">Traceroute</button>
               </div>
             </div>
 
             <div class="card">
               <h2 class="card-title">Consulta DNS</h2>
-              <p class="card-desc">Resuelve un nombre de dominio (nslookup).</p>
+              <p class="card-desc">Resuelve un nombre de dominio (nslookup). <span class="offline-hint text-amber-300">Requiere internet si el dominio es externo.</span></p>
               <div class="flex gap-2">
                 <input id="in-nslookup-host" class="input flex-1" placeholder="ej. google.com" value="google.com" />
-                <button id="btn-nslookup" class="btn-primary">Resolver</button>
+                <button id="btn-nslookup" class="btn-primary" data-requires-net="true">Resolver</button>
               </div>
             </div>
           </div>
@@ -238,6 +287,10 @@
         <span id="footer-version">NetFix</span> ·
         <button id="btn-check-updates" class="underline decoration-dotted underline-offset-2 transition hover:text-slate-300">buscar actualizaciones</button>
         · Código abierto (MIT) · 100 % local — no envía datos a ningún servidor
+        <span id="download-update-area" class="hidden ml-2">
+          <button id="btn-download-update" class="text-emerald-400 underline decoration-dotted underline-offset-2 transition hover:text-emerald-300">⬇ Descargar última versión</button>
+          <span id="download-update-status" class="ml-2 text-slate-400"></span>
+        </span>
       </footer>
     </div>
 
@@ -249,6 +302,17 @@
           <button id="modal-cancel" class="rounded-lg border border-slate-700 px-4 py-2 text-sm text-slate-300 transition hover:bg-slate-800">Cancelar</button>
           <button id="modal-ok" class="rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-950 transition hover:bg-emerald-400">Continuar</button>
         </div>
+      </div>
+    </div>
+
+    <!-- Fallback si el bundle no carga: explica que NetFix es offline y cómo recuperarse -->
+    <div id="load-fallback" style="display: none" class="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950 p-6">
+      <div class="max-w-lg rounded-xl border border-amber-500/30 bg-slate-900 p-6 text-sm leading-relaxed text-slate-300">
+        <h2 class="text-lg font-semibold text-white">NetFix no pudo cargar</h2>
+        <p class="mt-2">El contenido no se cargó correctamente. Esto no debería ocurrir sin internet — NetFix funciona <strong>100 % offline</strong> porque el bundle está embebido y usa solo comandos locales.</p>
+        <p class="mt-2">Si ves <em>“No se pudo obtener acceso a esta página”</em> como en un navegador, es el error de WebView al no encontrar <code>dist/</code> o <code>localhost:1420</code> en desarrollo. Usa la versión instalada (<code>.exe</code>/<code>.AppImage</code> del bundle) o ejecuta <code>npm run build</code> y reinicia.</p>
+        <p class="mt-2">Las herramientas de reparación <strong>Renovar IP, Limpiar DNS y Reseteo Profundo</strong> no necesitan internet y deberían seguir disponibles.</p>
+        <p class="mt-3 text-xs text-slate-500">Pulsa F5 o reinicia la app. Consola: F12 para ver errores.</p>
       </div>
     </div>
 

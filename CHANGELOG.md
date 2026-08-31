@@ -2,6 +2,21 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
+## [0.5.0] — 2026-08-31
+
+### Corregido
+- **Modo sin conexión real**: NetFix ya no muestra “no se pudo obtener acceso a esta página” cuando no hay internet. El bundle ahora es 100% local (`vite base: "./"` → rutas relativas `./assets/...`), sin CDN ni fetch externo, y con fallback `index.html:7-42` + `#load-fallback` que explica el error de WebView.
+- Las herramientas de reparación **Renovar IP, Limpiar DNS y Reseteo Profundo** (`src-tauri/src/net_ops.rs:128-260`) funcionan sin internet porque usan comandos del sistema (`ipconfig/netsh`, `ifconfig/dscacheutil`, `nmcli/resolvectl`).
+
+### Añadido
+- **Banner “Modo sin conexión”** (`index.html:69-81`) visible solo offline, con botón Ocultar y texto: reparaciones locales siguen disponibles, `ping/traceroute/nslookup` y actualizaciones requieren red.
+- **Detección offline elegante** (`src/main.ts:149-210`, `894-960`): `navigator.onLine` + eventos `online/offline`, `isLocalHost()` (localhost/127.0.0.1/10./192.168./172.16-31), hints `data-requires-net` y logs `warn` en `doPing/doTrace/doNslookup` que permiten `127.0.0.1` offline y avisan para hosts externos.
+- **Mensajes offline en backend** (`src-tauri/src/admin.rs:108-185`): `check_updates` y `download_latest_release` distinguen error de resolución/timeout (curl 6/7/28) y devuelven `Sin conexión a internet — ... Las herramientas de reparación locales siguen disponibles`; `src/main.ts:1022-1068` hace pre-check offline antes de invocar.
+
+### Cambiado
+- `vite.config.ts:9` `base: "./"` para compatibilidad con protocolo `asset` de Tauri offline.
+- `src-tauri/tauri.conf.json` y `package.json` a `0.5.0`; `Cargo.toml` sincronizado a `0.5.0` (antes `0.1.0` desalineado).
+
 ## [0.4.0] — 2026-08-23
 
 ### Añadido

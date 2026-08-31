@@ -105,6 +105,12 @@ fn is_newer(latest: &str, current: &str) -> bool {
     false
 }
 
+const OFFLINE_HINT: &str = " Las herramientas de reparación locales (Renovar IP, Limpiar DNS, Reseteo Profundo) siguen disponibles sin internet.";
+
+fn offline_err(msg: &str) -> String {
+    format!("{msg}{OFFLINE_HINT}")
+}
+
 /// Comprueba la última release en GitHub. Solo se ejecuta cuando el usuario
 /// lo pide (mantiene el compromiso de no hacer llamadas de red por su cuenta).
 #[tauri::command]
@@ -126,15 +132,33 @@ pub fn check_updates() -> Result<UpdateInfo, String> {
         &out,
     );
     if code.is_err() {
-        return Err("No se pudo consultar GitHub Releases (¿sin conexión?).".into());
+        return Err(offline_err("Sin conexión a internet — no se pudo consultar GitHub Releases."));
+    }
+    if let Ok(c) = code {
+        if c != 0 {
+            let content = read_output_file(&out);
+            // curl exit 6 = couldn't resolve host, 7 = connect failed, 28 = timeout => offline
+            if content.is_empty() {
+                return Err(offline_err(&format!("Sin conexión a internet — GitHub no respondió (código {c}).")));
+            }
+            // Si hay contenido pero no es JSON válido, también puede ser portal cautivo/offline
+            if !content.trim_start().starts_with('{') {
+                return Err(offline_err("Sin conexión a internet o respuesta inválida de GitHub."));
+            }
+            // Re-crea out para el parseo posterior
+            let _ = std::fs::write(&out, &content);
+        }
     }
     let content = read_output_file(&out);
+    if content.trim().is_empty() {
+        return Err(offline_err("Sin conexión a internet — GitHub devolvió una respuesta vacía."));
+    }
     let v: serde_json::Value =
-        serde_json::from_str(&content).map_err(|_| "Respuesta inválida de GitHub.".to_string())?;
+        serde_json::from_str(&content).map_err(|_| offline_err("Sin conexión a internet o respuesta inválida de GitHub."))?;
     let latest = v
         .get("tag_name")
         .and_then(|t| t.as_str())
-        .ok_or_else(|| "La respuesta no incluye tag_name.".to_string())?
+        .ok_or_else(|| offline_err("La respuesta de GitHub no incluye tag_name."))?
         .to_string();
     let url = v
         .get("html_url")
@@ -212,9 +236,9 @@ pub fn download_latest_release(app: AppHandle) -> Result<String, String> {
         ],
         &out,
     )
-    .map_err(|_| "No se pudo consultar GitHub Releases.".to_string())?;
+    .map_err(|_| offline_err("Sin conexión a internet — no se pudo consultar GitHub Releases."))?;
     if code != 0 {
-        return Err(format!("GitHub respondió con código {code}."));
+        return Err(offline_err(&format!("Sin conexión a internet — GitHub respondió con código {code}.")));
     }
     let content = read_output_file(&out);
     let v: serde_json::Value =
@@ -269,7 +293,7 @@ pub fn download_latest_release(app: AppHandle) -> Result<String, String> {
     let size = std::fs::metadata(&dest).map(|m| m.len()).unwrap_or(0);
     if size == 0 {
         let _ = std::fs::remove_file(&dest);
-        return Err("El archivo descargado está vacío.".into());
+        return Err(offline_err("El archivo descargado está vacío — verifica tu conexión a internet."));
     }
 
     let shown = dest.display().to_string();
