@@ -1,6 +1,6 @@
 [package]
 name = "netfix"
-version = "0.6.0"
+version = "0.7.0"
 description = "Diagnóstico y reinicio de conexiones de red (Windows, macOS, Linux)"
 authors = ["NetFix Contributors"]
 license = "MIT"

@@ -9,13 +9,47 @@ body {
   user-select: none;
 }
 
-/* ── Tarjetas de acción ─────────────────────────── */
+/* ── Tarjetas de accion ─────────────────────────── */
 .action-card {
-  @apply flex flex-col items-start gap-1 rounded-xl border bg-slate-900/70 p-5 text-left transition-all duration-200 hover:bg-slate-900;
+  @apply flex flex-col items-start gap-1 rounded-xl border bg-slate-900/70 p-5 text-left transition-all duration-200;
+  will-change: transform, box-shadow;
+}
+
+.action-card:hover {
+  transform: translateY(-2px) scale(1.01);
+}
+
+.action-card:active {
+  transform: translateY(0) scale(0.99);
+}
+
+.action-card.card-success {
+  @apply border-emerald-500/50;
+  box-shadow: 0 0 20px -6px rgba(52, 211, 153, 0.3);
+}
+
+.action-card.card-error {
+  @apply border-rose-500/50;
+  box-shadow: 0 0 20px -6px rgba(244, 63, 94, 0.3);
+}
+
+.action-card.card-running {
+  @apply border-cyan-500/50;
+  box-shadow: 0 0 20px -6px rgba(34, 211, 238, 0.3);
+  animation: pulse-glow 2s ease-in-out infinite;
+}
+
+@keyframes pulse-glow {
+  0%, 100% { box-shadow: 0 0 20px -6px rgba(34, 211, 238, 0.3); }
+  50% { box-shadow: 0 0 30px -4px rgba(34, 211, 238, 0.5); }
 }
 
 .icon-box {
-  @apply mb-4 flex h-12 w-12 items-center justify-center rounded-xl transition-colors;
+  @apply mb-4 flex h-12 w-12 items-center justify-center rounded-xl transition-all duration-200;
+}
+
+.action-card:hover .icon-box {
+  transform: scale(1.1);
 }
 
 .action-title {
@@ -26,18 +60,48 @@ body {
   @apply text-xs leading-snug text-slate-400;
 }
 
-/* ── Pestañas ───────────────────────────────────── */
+/* Status badge en cards */
+.card-badge {
+  @apply absolute -top-2 -right-2 flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold;
+  animation: badge-pop 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@keyframes badge-pop {
+  0% { transform: scale(0); }
+  100% { transform: scale(1); }
+}
+
+.card-badge-success { @apply bg-emerald-500 text-white; }
+.card-badge-error { @apply bg-rose-500 text-white; }
+.card-badge-running { @apply bg-cyan-500 text-white animate-pulse; }
+
+/* ── Pestanas ───────────────────────────────────── */
 .tab-btn {
-  @apply shrink-0 rounded-lg px-4 py-1.5 text-sm font-medium text-slate-400 transition hover:bg-slate-800/70 hover:text-slate-200;
+  @apply shrink-0 rounded-lg px-4 py-1.5 text-sm font-medium text-slate-400 transition-all duration-200 hover:bg-slate-800/70 hover:text-slate-200;
+  position: relative;
+}
+
+.tab-btn::after {
+  content: '';
+  @apply absolute bottom-0 left-1/2 h-0.5 w-0 bg-cyan-400 transition-all duration-300;
+  transform: translateX(-50%);
 }
 
 .tab-btn.tab-active {
   @apply bg-slate-800/80 text-white shadow-sm;
 }
 
+.tab-btn.tab-active::after {
+  width: 60%;
+}
+
 /* ── Cards de herramientas ──────────────────────── */
 .card {
-  @apply rounded-xl border border-slate-800 bg-slate-900/50 p-5;
+  @apply rounded-xl border border-slate-800 bg-slate-900/50 p-5 transition-all duration-200;
+}
+
+.card:hover {
+  @apply border-slate-700;
 }
 
 .card-title {
@@ -49,23 +113,128 @@ body {
 }
 
 .input {
-  @apply rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-200 outline-none transition placeholder:text-slate-500 focus:border-cyan-400/60;
+  @apply rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-200 outline-none transition-all duration-200 placeholder:text-slate-500 focus:border-cyan-400/60 focus:ring-2 focus:ring-cyan-400/20;
 }
 
 .btn-primary {
-  @apply shrink-0 rounded-lg bg-cyan-500 px-4 py-2 text-sm font-semibold text-slate-950 transition hover:bg-cyan-400 disabled:cursor-not-allowed disabled:opacity-50;
+  @apply shrink-0 rounded-lg bg-cyan-500 px-4 py-2 text-sm font-semibold text-slate-950 transition-all duration-200 hover:bg-cyan-400 disabled:cursor-not-allowed disabled:opacity-50;
+  position: relative;
+  overflow: hidden;
+}
+
+.btn-primary::before {
+  content: '';
+  @apply absolute inset-0 bg-white/20;
+  transform: translateX(-100%);
+  transition: transform 0.3s ease;
+}
+
+.btn-primary:hover::before {
+  transform: translateX(0);
+}
+
+.btn-primary:active {
+  transform: scale(0.97);
 }
 
 .btn-secondary {
-  @apply shrink-0 rounded-lg border border-slate-700 px-4 py-2 text-sm text-slate-300 transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50;
+  @apply shrink-0 rounded-lg border border-slate-700 px-4 py-2 text-sm text-slate-300 transition-all duration-200 hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50;
+}
+
+.btn-secondary:active {
+  transform: scale(0.97);
 }
 
 .btn-mini {
-  @apply rounded border border-slate-700 px-2 py-0.5 text-[11px] text-slate-300 transition hover:bg-slate-800;
+  @apply rounded border border-slate-700 px-2 py-0.5 text-[11px] text-slate-300 transition-all duration-200 hover:bg-slate-800;
 }
 
 .btn-mini-danger {
   @apply border-rose-500/40 text-rose-400 hover:bg-rose-500/10;
+}
+
+/* ── Spinner ────────────────────────────────────── */
+.spinner {
+  @apply inline-block h-4 w-4 animate-spin rounded-full border-2 border-slate-600 border-t-emerald-400;
+}
+
+.spinner-sm {
+  @apply h-3 w-3 border-[1.5px];
+}
+
+.spinner-lg {
+  @apply h-6 w-6 border-[2.5px];
+}
+
+/* ── Toast notifications ────────────────────────── */
+.toast-container {
+  @apply fixed top-4 right-4 z-[200] flex flex-col gap-2 pointer-events-none;
+  max-width: 380px;
+}
+
+.toast {
+  @apply pointer-events-auto flex items-start gap-3 rounded-xl border px-4 py-3 text-sm shadow-2xl backdrop-blur-md;
+  animation: toast-in 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
+  transition: all 0.3s ease;
+}
+
+.toast.removing {
+  animation: toast-out 0.3s ease-in forwards;
+}
+
+@keyframes toast-in {
+  0% { opacity: 0; transform: translateX(100%) scale(0.8); }
+  100% { opacity: 1; transform: translateX(0) scale(1); }
+}
+
+@keyframes toast-out {
+  0% { opacity: 1; transform: translateX(0) scale(1); }
+  100% { opacity: 0; transform: translateX(100%) scale(0.8); }
+}
+
+.toast-success {
+  @apply border-emerald-500/40 bg-emerald-500/15 text-emerald-200;
+}
+
+.toast-error {
+  @apply border-rose-500/40 bg-rose-500/15 text-rose-200;
+}
+
+.toast-info {
+  @apply border-cyan-500/40 bg-cyan-500/15 text-cyan-200;
+}
+
+.toast-warn {
+  @apply border-amber-500/40 bg-amber-500/15 text-amber-200;
+}
+
+.toast-icon {
+  @apply mt-0.5 h-4 w-4 shrink-0;
+}
+
+.toast-close {
+  @apply ml-auto shrink-0 rounded p-0.5 text-current opacity-50 transition hover:opacity-100;
+}
+
+/* ── Progress bar ───────────────────────────────── */
+.progress-bar {
+  @apply h-0.5 w-full bg-slate-800 overflow-hidden;
+}
+
+.progress-bar-fill {
+  @apply h-full bg-gradient-to-r from-cyan-500 to-emerald-400 transition-all duration-500 ease-out;
+  animation: progress-indeterminate 1.5s ease-in-out infinite;
+}
+
+@keyframes progress-indeterminate {
+  0% { transform: translateX(-100%); width: 40%; }
+  50% { transform: translateX(100%); width: 40%; }
+  100% { transform: translateX(200%); width: 40%; }
+}
+
+.progress-bar-fill.determinate {
+  animation: none;
+  transition: width 0.5s ease-out;
 }
 
 /* ── Tabla del monitor ordenable ────────────────── */
@@ -78,9 +247,35 @@ body {
 }
 
 /* ── Consola ────────────────────────────────────── */
+.console-wrapper {
+  @apply overflow-hidden rounded-xl border border-slate-800 bg-[#0a0f1a] transition-all duration-300;
+}
+
+.console-wrapper.collapsed .console-body {
+  @apply h-0 py-0;
+  overflow: hidden;
+}
+
+.console-header {
+  @apply flex items-center justify-between border-b border-slate-800 bg-slate-900/60 px-4 py-2.5 cursor-pointer transition-colors hover:bg-slate-900/80;
+}
+
+.console-header:hover {
+  @apply border-slate-700;
+}
+
+.console-collapse-icon {
+  @apply transition-transform duration-300;
+}
+
+.console-wrapper.collapsed .console-collapse-icon {
+  transform: rotate(-90deg);
+}
+
 .console-body {
   scrollbar-width: thin;
   scrollbar-color: #334155 transparent;
+  transition: height 0.3s ease, padding 0.3s ease;
 }
 
 .console-body::-webkit-scrollbar {
@@ -108,6 +303,14 @@ body {
 .log-ts {
   flex-shrink: 0;
   color: #64748b;
+  font-size: 11px;
+}
+
+.log-icon {
+  flex-shrink: 0;
+  width: 14px;
+  text-align: center;
+  font-size: 11px;
 }
 
 .log-info { color: #cbd5e1; }
@@ -117,9 +320,26 @@ body {
 .log-success { color: #34d399; font-weight: 600; }
 .log-error { color: #f87171; font-weight: 600; }
 
+.log-line.filtered-out {
+  display: none;
+}
+
 @keyframes fadein {
   from { opacity: 0; transform: translateY(2px); }
   to   { opacity: 1; transform: translateY(0); }
+}
+
+/* ── Empty states ───────────────────────────────── */
+.empty-state {
+  @apply flex flex-col items-center justify-center py-8 text-center;
+}
+
+.empty-state-icon {
+  @apply mb-3 text-4xl opacity-30;
+}
+
+.empty-state-text {
+  @apply text-sm text-slate-500;
 }
 
 /* ── Modal ──────────────────────────────────────── */
@@ -129,9 +349,111 @@ body {
 
 .modal.show {
   @apply flex;
+  animation: modal-bg-in 0.2s ease-out;
+}
+
+@keyframes modal-bg-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 
 .modal-card {
   @apply w-full max-w-md rounded-2xl border border-slate-700 bg-slate-900 p-6 shadow-2xl;
-  animation: fadein 150ms ease-out;
+  animation: modal-card-in 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@keyframes modal-card-in {
+  from { opacity: 0; transform: scale(0.9) translateY(10px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+/* ── Shortcuts overlay ──────────────────────────── */
+.shortcuts-overlay {
+  @apply fixed inset-0 z-[300] hidden items-center justify-center bg-black/80 p-4 backdrop-blur-sm;
+}
+
+.shortcuts-overlay.show {
+  @apply flex;
+  animation: modal-bg-in 0.2s ease-out;
+}
+
+.shortcuts-card {
+  @apply w-full max-w-lg rounded-2xl border border-slate-700 bg-slate-900 p-6 shadow-2xl;
+  animation: modal-card-in 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.shortcut-row {
+  @apply flex items-center justify-between rounded-lg px-3 py-2 text-sm transition hover:bg-slate-800/50;
+}
+
+.shortcut-key {
+  @apply inline-flex items-center gap-1;
+}
+
+.shortcut-key kbd {
+  @apply rounded border border-slate-600 bg-slate-800 px-2 py-0.5 font-mono text-xs text-slate-300;
+}
+
+/* ── Focus visible (accesibilidad) ──────────────── */
+:focus-visible {
+  @apply outline-2 outline-offset-2 outline-cyan-400;
+}
+
+button:focus-visible,
+input:focus-visible,
+a:focus-visible {
+  @apply outline-2 outline-offset-2 outline-cyan-400;
+}
+
+/* ── Animaciones de entrada stagger ──────────────── */
+.stagger-in > * {
+  animation: stagger-fade 0.4s ease-out both;
+}
+
+.stagger-in > *:nth-child(1) { animation-delay: 0ms; }
+.stagger-in > *:nth-child(2) { animation-delay: 60ms; }
+.stagger-in > *:nth-child(3) { animation-delay: 120ms; }
+.stagger-in > *:nth-child(4) { animation-delay: 180ms; }
+.stagger-in > *:nth-child(5) { animation-delay: 240ms; }
+
+@keyframes stagger-fade {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* ── Reduced motion ─────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+
+  .action-card:hover {
+    transform: none;
+  }
+
+  .toast {
+    animation: none;
+    opacity: 1;
+  }
+
+  .toast.removing {
+    display: none;
+  }
+}
+
+/* ── Scrollbar global ───────────────────────────── */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #475569;
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
 }

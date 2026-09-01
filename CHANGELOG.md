@@ -2,6 +2,46 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
+## [0.7.0] — 2026-09-01
+
+### Mejorado
+- **Toast notifications** (`src/main.ts:164-193`): sistema de notificaciones flotantes con 4 niveles (success/error/info/warn), animación de entrada/salida, auto-dismiss a 4s, botón cerrar. Reemplaza mensajes无声 en la consola para feedback inmediato.
+- **Barra de progreso global** (`index.html:44-46`, `src/styles.css:117-132`): barra animada debajo del header que aparece durante operaciones largas (diagnóstico, QoS, actualizaciones). Se oculta automáticamente al completar.
+- **Consola colapsable** (`index.html:265-288`, `src/styles.css:148-172`): header clickeable con icono de rotación, estado guardado en memoria. Reducción de espacio cuando está colapsada.
+- **Filtro de consola** (`index.html:277`): input de búsqueda en el header de consola con debounce de 150ms. Filtra logs por contenido en tiempo real.
+- **Contador de logs** (`index.html:273`): badge con el número total de entradas en consola.
+- **Timestamps relativos** (`src/main.ts:155-161`): los logs muestran "ahora", "hace 5s", "hace 2m" en vez de timestamps absolutos. Timestamp completo visible al hacer hover.
+- **Iconos de nivel de log** (`src/main.ts:141-148`, `src/styles.css:186-192`): iconos visuales por nivel (ℹ info, ▸ cmd, ✓ success, ✗ error, ⚠ warn) para escaneo rápido.
+- **Status badges en cards** (`src/styles.css:50-65`): badges animados (✓/✗/…) en las cards de acción tras ejecutar, con feedback visual inmediato.
+- **Animaciones en tabs** (`src/styles.css:38-49`, `src/main.ts:370-382`): transición fade-in al cambiar de pestaña, indicador animado en el tab activo.
+- **Card hover mejorado** (`src/styles.css:13-31`): scale sutil (1.01), translateY (-2px), glow effect con color de la card, scale en iconos.
+- **Stagger animations** (`src/styles.css:252-263`): las cards de acción aparecen con animación escalonada al cargar.
+- **Empty states** (`index.html`): placeholders descriptivos con iconos para netinfo, wifi, ping, monitor, DNS cache, y navegadores cuando no hay datos.
+- **Modal animado** (`src/styles.css:218-233`): backdrop blur con fade-in, card con scale+slide desde abajo.
+- **Shortcuts overlay** (`index.html:311-328`, `src/styles.css:237-251`): panel con F1 que muestra todos los atajos disponibles con estilo kbd.
+- **Reduced motion** (`src/styles.css:269-279`): respeta `prefers-reduced-motion` del sistema, desactivando animaciones.
+
+### Accesibilidad
+- **ARIA labels** (`index.html`): todos los botones e inputs tienen `aria-label` descriptivo.
+- **Roles ARIA** (`index.html`): `role="tablist"`, `role="tab"`, `role="tabpanel"`, `role="dialog"`, `role="status"`, `role="alert"`.
+- **Focus visible** (`src/styles.css:257-262`): outline visible en cyan para todos los elementos interactivos al navegar con teclado.
+- **Keyboard navigation** (`index.html:65`): botón de ayuda de atajos en el header.
+- **Console ARIA** (`index.html:267`): `aria-expanded`, `aria-controls` en la consola colapsable.
+
+### Rendimiento
+- **Debounce** (`src/main.ts:150-157`): Ping, Traceroute, NSLookup, filtro de consola y historial tienen debounce de 300ms/150ms para evitar llamadas duplicadas.
+- **Cache de resultados** (`src/main.ts:163-171`): Network info y Wi-Fi info se cachean 30s para evitar re-llamadas al backend.
+- **Request deduplication** (`src/main.ts:173-179`): si un botón se clickea múltiples veces, solo ejecuta una llamada al backend.
+- **Virtual scrolling** (`src/main.ts:241-244`): consola limita a 500 entradas visibles, el resto se archiva.
+
+### Atajos de teclado
+- `Ctrl+1`–`Ctrl+5`: cambiar de pestaña
+- `Ctrl+L`: limpiar consola
+- `Ctrl+Shift+C`: copiar consola
+- `Ctrl+``: colapsar/expandir consola
+- `F1`: mostrar/ocultar panel de atajos
+- `Esc`: cerrar diálogo o overlay activo
+
 ## [0.6.0] — 2026-09-01
 
 ### Añadido

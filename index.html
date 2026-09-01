@@ -4,12 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>NetFix — Restablecer red</title>
-    <!-- Fallback instantáneo si el bundle no carga (ej. WebView muestra ERR_INTERNET_DISCONNECTED).
-         NetFix es 100% offline: el bundle está embebido y no necesita internet. -->
     <script>
-      // Si tras 3 s el JS principal no ha ocultado este fallback, muéstralo.
-      // Cubre el caso "no pudo obtener acceso a esta página" de WebView cuando
-      // la ventana intenta cargar un recurso remoto — aquí no hay ninguno.
       (function () {
         var timeout = setTimeout(function () {
           var fb = document.getElementById("load-fallback");
@@ -21,7 +16,6 @@
           }
         }, 3000);
         window.addEventListener("DOMContentLoaded", function () {
-          // Si el main.ts arrancó, cancela el fallback
           setTimeout(function () {
             var log = document.getElementById("log");
             var fb = document.getElementById("load-fallback");
@@ -41,11 +35,19 @@
     </script>
   </head>
   <body>
+    <!-- Progress bar global -->
+    <div id="progress-bar" class="progress-bar fixed top-0 left-0 z-[60] hidden">
+      <div class="progress-bar-fill"></div>
+    </div>
+
+    <!-- Toast container -->
+    <div id="toast-container" class="toast-container" role="status" aria-live="polite"></div>
+
     <div id="app" class="flex min-h-screen flex-col bg-slate-950 text-slate-200">
       <header class="border-b border-slate-800/80 bg-slate-950/80 px-6 py-5">
         <div class="mx-auto flex max-w-5xl items-center justify-between gap-4">
           <div class="flex items-center gap-3">
-            <svg class="h-9 w-9" viewBox="0 0 24 24" fill="none" stroke="#22d3ee" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <svg class="h-9 w-9" viewBox="0 0 24 24" fill="none" stroke="#22d3ee" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <circle cx="12" cy="5" r="2.4" />
               <circle cx="5" cy="19" r="2.4" />
               <circle cx="19" cy="19" r="2.4" />
@@ -57,45 +59,49 @@
               <p class="text-xs text-slate-400">Diagnóstico y reinicio de conexiones de red</p>
             </div>
           </div>
-          <span id="os-chip" class="rounded-full border border-slate-700 bg-slate-900 px-3 py-1 text-xs font-medium text-slate-300">
-            Detectando sistema…
-          </span>
-          <button id="btn-admin" class="hidden rounded-full border border-amber-500/40 bg-amber-500/10 px-3 py-1 text-xs font-medium text-amber-300 transition hover:bg-amber-500/20" title="Permite ver bytes por aplicación (ETW) y aplicar QoS sin repetir UAC">
-            ⚡ Reiniciar como admin
-          </button>
+          <div class="flex items-center gap-2">
+            <button id="btn-shortcuts-help" class="rounded-full border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-slate-400 transition hover:border-slate-500 hover:text-slate-200" title="Atajos de teclado" aria-label="Ver atajos de teclado">
+              <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 8h.01M10 8h.01M14 8h.01M18 8h.01M8 12h.01M12 12h.01M16 12h.01M8 16h8"/></svg>
+            </button>
+            <span id="os-chip" class="rounded-full border border-slate-700 bg-slate-900 px-3 py-1 text-xs font-medium text-slate-300" role="status">
+              Detectando sistema…
+            </span>
+            <button id="btn-admin" class="hidden rounded-full border border-amber-500/40 bg-amber-500/10 px-3 py-1 text-xs font-medium text-amber-300 transition hover:bg-amber-500/20" title="Permite ver bytes por aplicación (ETW) y aplicar QoS sin repetir UAC" aria-label="Reiniciar como administrador">
+              ⚡ Reiniciar como admin
+            </button>
+          </div>
         </div>
       </header>
 
-      <!-- Banner offline: visible solo sin internet. Las acciones locales siguen funcionando -->
       <div id="offline-banner" class="hidden">
         <div class="mx-auto flex max-w-5xl items-start gap-3 bg-amber-500/10 px-6 py-3 text-sm leading-snug text-amber-200">
-          <span class="mt-1 h-2 w-2 shrink-0 animate-pulse rounded-full bg-amber-400"></span>
+          <span class="mt-1 h-2 w-2 shrink-0 animate-pulse rounded-full bg-amber-400" aria-hidden="true"></span>
           <div>
             <strong>Modo sin conexión</strong> — No hay acceso a internet. Las herramientas de
             reparación <em>Renovar IP, Limpiar DNS y Reseteo Profundo</em> funcionan igualmente porque
             usan comandos locales del sistema. <em>Ping, Traceroute, NSLookup</em> y
             <em>buscar actualizaciones</em> requieren internet.
           </div>
-          <button id="btn-offline-dismiss" class="ml-auto shrink-0 rounded border border-amber-500/30 px-2 py-1 text-xs text-amber-300 hover:bg-amber-500/10" title="Ocultar hasta que cambie la conexión">Ocultar</button>
+          <button id="btn-offline-dismiss" class="ml-auto shrink-0 rounded border border-amber-500/30 px-2 py-1 text-xs text-amber-300 hover:bg-amber-500/10" title="Ocultar hasta que cambie la conexión" aria-label="Ocultar banner offline">Ocultar</button>
         </div>
       </div>
 
-      <nav class="sticky top-0 z-40 border-b border-slate-800/80 bg-slate-950/90 backdrop-blur">
+      <nav class="sticky top-0 z-40 border-b border-slate-800/80 bg-slate-950/90 backdrop-blur" role="tablist" aria-label="Navegación principal">
         <div class="mx-auto flex max-w-5xl gap-1 overflow-x-auto px-6 py-2">
-          <button data-tab="actions" class="tab-btn tab-active">Acciones</button>
-          <button data-tab="diag" class="tab-btn">Diagnóstico</button>
-          <button data-tab="monitor" class="tab-btn">Monitor</button>
-          <button data-tab="history" class="tab-btn">Historial</button>
-          <button data-tab="qos" class="tab-btn">Prioridad</button>
+          <button data-tab="actions" class="tab-btn tab-active" role="tab" aria-selected="true" aria-controls="tab-actions" id="tab-btn-actions">Acciones</button>
+          <button data-tab="diag" class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-diag" id="tab-btn-diag">Diagnóstico</button>
+          <button data-tab="monitor" class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-monitor" id="tab-btn-monitor">Monitor</button>
+          <button data-tab="history" class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-history" id="tab-btn-history">Historial</button>
+          <button data-tab="qos" class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-qos" id="tab-btn-qos">Prioridad</button>
         </div>
       </nav>
 
       <main class="mx-auto w-full max-w-5xl flex-1 px-6 py-6">
-        <!-- ══════════════ ACCIONES ══════════════ -->
-        <section id="tab-actions" class="tab-panel">
-          <section id="actions" class="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <button id="btn-renew" data-action="renew_ip" class="action-card group border-emerald-500/30 hover:border-emerald-400/70 hover:shadow-[0_0_30px_-8px_rgba(52,211,153,0.45)]">
-              <span class="icon-box bg-emerald-500/10 text-emerald-400 group-hover:bg-emerald-500/20">
+        <!-- ACCIONES -->
+        <section id="tab-actions" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-actions">
+          <section id="actions" class="grid grid-cols-1 gap-4 sm:grid-cols-3 stagger-in">
+            <button id="btn-renew" data-action="renew_ip" class="action-card group relative border-emerald-500/30 hover:border-emerald-400/70 hover:shadow-[0_0_30px_-8px_rgba(52,211,153,0.45)]" aria-label="Renovar dirección IP">
+              <span class="icon-box bg-emerald-500/10 text-emerald-400 group-hover:bg-emerald-500/20" aria-hidden="true">
                 <svg class="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M21 12a9 9 0 1 1-2.6-6.3" />
                   <path d="M21 3v6h-6" />
@@ -105,8 +111,8 @@
               <span class="action-desc">Libera y solicita una nueva dirección IP</span>
             </button>
 
-            <button id="btn-flush" data-action="flush_dns" class="action-card group border-sky-500/30 hover:border-sky-400/70 hover:shadow-[0_0_30px_-8px_rgba(56,189,248,0.45)]">
-              <span class="icon-box bg-sky-500/10 text-sky-400 group-hover:bg-sky-500/20">
+            <button id="btn-flush" data-action="flush_dns" class="action-card group relative border-sky-500/30 hover:border-sky-400/70 hover:shadow-[0_0_30px_-8px_rgba(56,189,248,0.45)]" aria-label="Limpiar caché DNS">
+              <span class="icon-box bg-sky-500/10 text-sky-400 group-hover:bg-sky-500/20" aria-hidden="true">
                 <svg class="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M3 6h13M3 12h10M3 18h7" />
                   <path d="m17 8 4 4m0-4-4 4" />
@@ -116,8 +122,8 @@
               <span class="action-desc">Vacía la caché de resolución DNS</span>
             </button>
 
-            <button id="btn-deep" data-action="deep_reset" class="action-card group border-amber-500/30 hover:border-amber-400/70 hover:shadow-[0_0_30px_-8px_rgba(251,191,36,0.45)]">
-              <span class="icon-box bg-amber-500/10 text-amber-400 group-hover:bg-amber-500/20">
+            <button id="btn-deep" data-action="deep_reset" class="action-card group relative border-amber-500/30 hover:border-amber-400/70 hover:shadow-[0_0_30px_-8px_rgba(251,191,36,0.45)]" aria-label="Reseteo profundo de red">
+              <span class="icon-box bg-amber-500/10 text-amber-400 group-hover:bg-amber-500/20" aria-hidden="true">
                 <svg class="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M20 11a8 8 0 1 0-2.3 5.7" />
                   <path d="M20 4v7h-7" />
@@ -131,27 +137,31 @@
           <div id="status-banner" class="mt-5 hidden items-center gap-3 rounded-xl border px-4 py-3 text-sm"></div>
         </section>
 
-        <!-- ══════════════ DIAGNÓSTICO ══════════════ -->
-        <section id="tab-diag" class="tab-panel hidden">
+        <!-- DIAGNOSTICO -->
+        <section id="tab-diag" class="tab-panel hidden" role="tabpanel" aria-labelledby="tab-btn-diag">
           <div class="mb-3 flex justify-end">
-            <button id="btn-export-diag" class="btn-secondary" disabled>Exportar informe (.txt)</button>
+            <button id="btn-export-diag" class="btn-secondary" disabled aria-label="Exportar informe de diagnóstico">Exportar informe (.txt)</button>
           </div>
           <div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
             <div class="card">
               <h2 class="card-title">Estado de la red</h2>
               <p class="card-desc">Interfaces activas, IP, puerta de enlace y DNS.</p>
-              <button id="btn-netinfo" class="btn-primary">Obtener información</button>
-              <div id="netinfo-out" class="mt-3 space-y-2"></div>
+              <button id="btn-netinfo" class="btn-primary" aria-label="Obtener información de red">Obtener información</button>
+              <div id="netinfo-out" class="mt-3 space-y-2">
+                <div class="empty-state"><span class="empty-state-icon" aria-hidden="true">🌐</span><p class="empty-state-text">Haz clic en "Obtener información" para ver el estado de la red</p></div>
+              </div>
             </div>
 
             <div class="card">
               <h2 class="card-title">Wi-Fi</h2>
               <p class="card-desc">SSID, señal, canal, banda y velocidades del enlace activo.</p>
-              <button id="btn-wifi" class="btn-primary">Estado Wi-Fi</button>
-              <div id="wifi-out" class="mt-3 space-y-2"></div>
+              <button id="btn-wifi" class="btn-primary" aria-label="Ver estado Wi-Fi">Estado Wi-Fi</button>
+              <div id="wifi-out" class="mt-3 space-y-2">
+                <div class="empty-state"><span class="empty-state-icon" aria-hidden="true">📶</span><p class="empty-state-text">Haz clic en "Estado Wi-Fi" para ver los datos de la red inalámbrica</p></div>
+              </div>
               <div class="mt-4 border-t border-slate-800 pt-3">
                 <div class="flex items-center gap-2">
-                  <button id="btn-wifi-pwd" class="btn-secondary">Mostrar contraseña</button>
+                  <button id="btn-wifi-pwd" class="btn-secondary" aria-label="Mostrar contraseña Wi-Fi">Mostrar contraseña</button>
                   <span class="text-[11px] leading-tight text-slate-500">Requiere admin en Windows; llavero en macOS; nmcli en Linux</span>
                 </div>
                 <div id="wifi-password-out" class="mt-3"></div>
@@ -163,18 +173,20 @@
               <h2 class="card-title">Ping</h2>
               <p class="card-desc">Comprueba la latencia hacia un host (4 paquetes). <span class="offline-hint text-amber-300">Requiere internet si el host es externo.</span></p>
               <div class="flex gap-2">
-                <input id="in-ping-host" class="input flex-1" placeholder="ej. google.com" value="google.com" />
-                <button id="btn-ping" class="btn-primary" data-requires-net="true">Ping</button>
+                <input id="in-ping-host" class="input flex-1" placeholder="ej. google.com" value="google.com" aria-label="Host para ping" />
+                <button id="btn-ping" class="btn-primary" data-requires-net="true" aria-label="Ejecutar ping">Ping</button>
               </div>
-              <div id="ping-out" class="mt-3"></div>
+              <div id="ping-out" class="mt-3">
+                <div class="empty-state py-4"><p class="empty-state-text text-xs">Introduce un host y haz clic en Ping</p></div>
+              </div>
             </div>
 
             <div class="card">
               <h2 class="card-title">Traceroute</h2>
               <p class="card-desc">Ruta de paquetes hacia el host (hasta 20 saltos, salida en consola). <span class="offline-hint text-amber-300">Requiere internet.</span></p>
               <div class="flex gap-2">
-                <input id="in-trace-host" class="input flex-1" placeholder="ej. google.com" value="google.com" />
-                <button id="btn-trace" class="btn-primary" data-requires-net="true">Traceroute</button>
+                <input id="in-trace-host" class="input flex-1" placeholder="ej. google.com" value="google.com" aria-label="Host para traceroute" />
+                <button id="btn-trace" class="btn-primary" data-requires-net="true" aria-label="Ejecutar traceroute">Traceroute</button>
               </div>
             </div>
 
@@ -182,15 +194,15 @@
               <h2 class="card-title">Consulta DNS</h2>
               <p class="card-desc">Resuelve un nombre de dominio (nslookup). <span class="offline-hint text-amber-300">Requiere internet si el dominio es externo.</span></p>
               <div class="flex gap-2">
-                <input id="in-nslookup-host" class="input flex-1" placeholder="ej. google.com" value="google.com" />
-                <button id="btn-nslookup" class="btn-primary" data-requires-net="true">Resolver</button>
+                <input id="in-nslookup-host" class="input flex-1" placeholder="ej. google.com" value="google.com" aria-label="Host para consulta DNS" />
+                <button id="btn-nslookup" class="btn-primary" data-requires-net="true" aria-label="Ejecutar consulta DNS">Resolver</button>
               </div>
             </div>
           </div>
         </section>
 
-        <!-- ══════════════ MONITOR ══════════════ -->
-        <section id="tab-monitor" class="tab-panel hidden">
+        <!-- MONITOR -->
+        <section id="tab-monitor" class="tab-panel hidden" role="tabpanel" aria-labelledby="tab-btn-monitor">
           <div class="card">
             <div class="flex flex-wrap items-center justify-between gap-3">
               <div>
@@ -198,26 +210,28 @@
                 <p class="card-desc">Conexiones activas por aplicación (muestreo cada ~1.6 s).</p>
               </div>
               <div class="flex gap-2">
-                <button id="btn-mon-start" class="btn-primary">Iniciar monitor</button>
-                <button id="btn-mon-stop" class="btn-secondary" disabled>Detener</button>
+                <button id="btn-mon-start" class="btn-primary" aria-label="Iniciar monitor de tráfico">Iniciar monitor</button>
+                <button id="btn-mon-stop" class="btn-secondary" disabled aria-label="Detener monitor de tráfico">Detener</button>
               </div>
             </div>
             <div id="mon-totals" class="mt-3 flex flex-wrap gap-3 text-sm"></div>
             <div class="mt-4 overflow-x-auto rounded-lg border border-slate-800">
-              <table class="w-full text-left text-sm">
+              <table class="w-full text-left text-sm" role="grid">
                 <thead class="bg-slate-900/70 text-xs uppercase tracking-wider text-slate-400">
-                  <tr>
-                    <th data-sort="name" class="th-sort px-3 py-2">Aplicación</th>
-                    <th data-sort="pid" class="th-sort px-3 py-2">PID</th>
-                    <th data-sort="connections" class="th-sort px-3 py-2">Conexiones</th>
-                    <th class="px-3 py-2">Destinos remotos</th>
-                    <th data-sort="rx" class="th-sort px-3 py-2 text-right">↓ Rx</th>
-                    <th data-sort="tx" class="th-sort px-3 py-2 text-right">↑ Tx</th>
-                    <th class="px-3 py-2"></th>
+                  <tr id="mon-head-row">
+                    <th data-sort="name" class="th-sort px-3 py-2" scope="col">Aplicación</th>
+                    <th data-sort="pid" class="th-sort px-3 py-2" scope="col">PID</th>
+                    <th data-sort="connections" class="th-sort px-3 py-2" scope="col">Conexiones</th>
+                    <th class="px-3 py-2" scope="col">Destinos remotos</th>
+                    <th data-sort="rx" class="th-sort px-3 py-2 text-right" scope="col">↓ Rx</th>
+                    <th data-sort="tx" class="th-sort px-3 py-2 text-right" scope="col">↑ Tx</th>
+                    <th class="px-3 py-2" scope="col"></th>
                   </tr>
                 </thead>
                 <tbody id="mon-body" class="divide-y divide-slate-800/70">
-                  <tr><td colspan="7" class="px-3 py-6 text-center text-slate-500">El monitor está detenido.</td></tr>
+                  <tr><td colspan="7" class="px-3 py-6 text-center text-slate-500">
+                    <div class="empty-state"><span class="empty-state-icon" aria-hidden="true">📊</span><p class="empty-state-text">El monitor está detenido. Haz clic en "Iniciar monitor" para comenzar.</p></div>
+                  </td></tr>
                 </tbody>
               </table>
             </div>
@@ -225,41 +239,45 @@
           </div>
         </section>
 
-        <!-- ══════════════ HISTORIAL ══════════════ -->
-        <section id="tab-history" class="tab-panel hidden">
+        <!-- HISTORIAL -->
+        <section id="tab-history" class="tab-panel hidden" role="tabpanel" aria-labelledby="tab-btn-history">
           <div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
             <div class="card">
               <h2 class="card-title">Caché DNS</h2>
               <p class="card-desc">Entradas de resolución que el sistema guarda en memoria.</p>
               <div class="flex gap-2">
-                <button id="btn-dnscache" class="btn-primary">Ver caché</button>
-                <button id="btn-dnscache-flush" class="btn-secondary">Limpiar caché</button>
+                <button id="btn-dnscache" class="btn-primary" aria-label="Ver caché DNS">Ver caché</button>
+                <button id="btn-dnscache-flush" class="btn-secondary" aria-label="Limpiar caché DNS">Limpiar caché</button>
               </div>
-              <div id="dnscache-out" class="mt-3 max-h-56 space-y-1 overflow-y-auto"></div>
+              <div id="dnscache-out" class="mt-3 max-h-56 space-y-1 overflow-y-auto">
+                <div class="empty-state py-4"><p class="empty-state-text text-xs">Haz clic en "Ver caché" para inspectar las entradas DNS</p></div>
+              </div>
             </div>
 
             <div class="card">
               <h2 class="card-title">Historial de navegadores</h2>
               <p class="card-desc">Bases locales de Chrome, Edge, Brave, Opera, Chromium, Firefox y Safari (se leen en modo solo-lectura). El modo incógnito no deja historial.</p>
-              <div id="browsers-out" class="mt-3 space-y-2"></div>
+              <div id="browsers-out" class="mt-3 space-y-2">
+                <div class="empty-state py-4"><span class="empty-state-icon" aria-hidden="true">🌐</span><p class="empty-state-text text-xs">Cargando navegadores…</p></div>
+              </div>
               <div class="mt-3 flex items-center justify-between gap-2">
-                <input id="in-history-filter" class="input flex-1" placeholder="Filtrar por título o URL…" disabled />
-                <button id="btn-history-csv" class="btn-secondary" disabled>Exportar CSV</button>
+                <input id="in-history-filter" class="input flex-1" placeholder="Filtrar por título o URL…" disabled aria-label="Filtrar historial" />
+                <button id="btn-history-csv" class="btn-secondary" disabled aria-label="Exportar historial a CSV">Exportar CSV</button>
               </div>
               <div id="history-out" class="mt-3 max-h-64 space-y-1 overflow-y-auto"></div>
             </div>
           </div>
         </section>
 
-        <!-- ══════════════ PRIORIDAD (QoS) ══════════════ -->
-        <section id="tab-qos" class="tab-panel hidden">
+        <!-- PRIORIDAD (QoS) -->
+        <section id="tab-qos" class="tab-panel hidden" role="tabpanel" aria-labelledby="tab-btn-qos">
           <div class="card max-w-2xl">
             <h2 class="card-title">Prioridad de tráfico por aplicación</h2>
             <p class="card-desc">Marca el tráfico de un programa como prioritario (o lo limita). Requiere permisos de administrador.</p>
             <div class="flex gap-2">
-              <input id="in-qos-proc" class="input flex-1" placeholder="Nombre del proceso, ej. chrome, spotify, game" />
-              <button id="btn-qos-apply" class="btn-primary">Aplicar prioridad</button>
-              <button id="btn-qos-clear" class="btn-secondary">Quitar</button>
+              <input id="in-qos-proc" class="input flex-1" placeholder="Nombre del proceso, ej. chrome, spotify, game" aria-label="Nombre de proceso para prioridad QoS" />
+              <button id="btn-qos-apply" class="btn-primary" aria-label="Aplicar prioridad QoS">Aplicar prioridad</button>
+              <button id="btn-qos-clear" class="btn-secondary" aria-label="Quitar prioridad QoS">Quitar</button>
             </div>
             <div id="qos-out" class="mt-3 rounded-lg border border-slate-800 bg-slate-900/60 p-3 text-xs leading-relaxed text-slate-400">
               <p><strong class="text-slate-300">Windows:</strong> crea una política DSCP 46 (EF) por ejecutable en el registro + <code>gpupdate /force</code>. El router debe respetar el marcado.</p>
@@ -270,24 +288,29 @@
         </section>
       </main>
 
-      <!-- Consola global -->
+      <!-- Consola colapsable -->
       <section class="mx-auto w-full max-w-5xl px-6 pb-4">
-        <div class="overflow-hidden rounded-xl border border-slate-800 bg-[#0a0f1a]">
-            <div class="flex items-center justify-between border-b border-slate-800 bg-slate-900/60 px-4 py-2.5">
-              <div class="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
-                <span class="h-2 w-2 rounded-full bg-emerald-400"></span>
-                Consola de registro
-              </div>
-              <div class="flex gap-2">
-                <button id="btn-copy-log" class="rounded-md border border-slate-700 px-2 py-1 text-xs text-slate-400 transition hover:border-slate-500 hover:text-slate-200">
-                  Copiar
-                </button>
-                <button id="btn-clear" class="rounded-md border border-slate-700 px-2 py-1 text-xs text-slate-400 transition hover:border-slate-500 hover:text-slate-200">
-                  Limpiar
-                </button>
-              </div>
+        <div id="console-wrapper" class="console-wrapper">
+          <div id="console-header" class="console-header" role="button" tabindex="0" aria-expanded="true" aria-controls="console-body" aria-label="Consola de registro — clic para expandir o colapsar">
+            <div class="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
+              <span class="h-2 w-2 rounded-full bg-emerald-400" aria-hidden="true"></span>
+              Consola de registro
+              <span id="console-count" class="ml-1 rounded-full bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-500">0</span>
             </div>
-          <div id="log" class="console-body h-56 overflow-y-auto px-4 py-3 font-mono text-[13px] leading-relaxed"></div>
+            <div class="flex items-center gap-2">
+              <input id="console-filter" class="rounded border border-slate-700 bg-slate-800 px-2 py-1 text-xs text-slate-300 outline-none transition placeholder:text-slate-500 focus:border-cyan-400/60 w-36" placeholder="Filtrar logs…" aria-label="Filtrar entradas de consola" />
+              <button id="btn-copy-log" class="rounded-md border border-slate-700 px-2 py-1 text-xs text-slate-400 transition hover:border-slate-500 hover:text-slate-200" title="Copiar consola (Ctrl+Shift+C)" aria-label="Copiar consola">
+                Copiar
+              </button>
+              <button id="btn-clear" class="rounded-md border border-slate-700 px-2 py-1 text-xs text-slate-400 transition hover:border-slate-500 hover:text-slate-200" title="Limpiar consola (Ctrl+L)" aria-label="Limpiar consola">
+                Limpiar
+              </button>
+              <svg class="console-collapse-icon h-4 w-4 text-slate-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="6 9 12 15 18 9"></polyline>
+              </svg>
+            </div>
+          </div>
+          <div id="console-body" class="console-body h-56 overflow-y-auto px-4 py-3 font-mono text-[13px] leading-relaxed"></div>
         </div>
       </section>
 
@@ -302,7 +325,8 @@
       </footer>
     </div>
 
-    <div id="modal" class="modal">
+    <!-- Modal -->
+    <div id="modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
       <div class="modal-card">
         <h2 id="modal-title" class="text-lg font-semibold text-white"></h2>
         <p id="modal-text" class="mt-2 text-sm text-slate-300"></p>
@@ -313,12 +337,31 @@
       </div>
     </div>
 
-    <!-- Fallback si el bundle no carga: explica que NetFix es offline y cómo recuperarse -->
+    <!-- Shortcuts overlay -->
+    <div id="shortcuts-overlay" class="shortcuts-overlay" role="dialog" aria-modal="true" aria-label="Atajos de teclado">
+      <div class="shortcuts-card">
+        <div class="flex items-center justify-between">
+          <h2 class="text-lg font-semibold text-white">Atajos de teclado</h2>
+          <button id="btn-shortcuts-close" class="rounded p-1 text-slate-400 transition hover:text-white" aria-label="Cerrar">
+            <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+        <div class="mt-4 space-y-1">
+          <div class="shortcut-row"><span>Cambiar de pestaña</span><span class="shortcut-key"><kbd>Ctrl</kbd><span class="text-slate-500">+</span><kbd>1</kbd>–<kbd>5</kbd></span></div>
+          <div class="shortcut-row"><span>Limpiar consola</span><span class="shortcut-key"><kbd>Ctrl</kbd><span class="text-slate-500">+</span><kbd>L</kbd></span></div>
+          <div class="shortcut-row"><span>Copiar consola</span><span class="shortcut-key"><kbd>Ctrl</kbd><span class="text-slate-500">+</span><kbd>Shift</kbd><span class="text-slate-500">+</span><kbd>C</kbd></span></div>
+          <div class="shortcut-row"><span>Colapsar/expandir consola</span><span class="shortcut-key"><kbd>Ctrl</kbd><span class="text-slate-500">+</span><kbd>`</kbd></span></div>
+          <div class="shortcut-row"><span>Atajos de teclado</span><span class="shortcut-key"><kbd>F1</kbd></span></div>
+          <div class="shortcut-row"><span>Cerrar diálogo</span><span class="shortcut-key"><kbd>Esc</kbd></span></div>
+        </div>
+      </div>
+    </div>
+
     <div id="load-fallback" style="display: none" class="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950 p-6">
       <div class="max-w-lg rounded-xl border border-amber-500/30 bg-slate-900 p-6 text-sm leading-relaxed text-slate-300">
         <h2 class="text-lg font-semibold text-white">NetFix no pudo cargar</h2>
         <p class="mt-2">El contenido no se cargó correctamente. Esto no debería ocurrir sin internet — NetFix funciona <strong>100 % offline</strong> porque el bundle está embebido y usa solo comandos locales.</p>
-        <p class="mt-2">Si ves <em>“No se pudo obtener acceso a esta página”</em> como en un navegador, es el error de WebView al no encontrar <code>dist/</code> o <code>localhost:1420</code> en desarrollo. Usa la versión instalada (<code>.exe</code>/<code>.AppImage</code> del bundle) o ejecuta <code>npm run build</code> y reinicia.</p>
+        <p class="mt-2">Si ves <em>"No se pudo obtener acceso a esta página"</em> como en un navegador, es el error de WebView al no encontrar <code>dist/</code> o <code>localhost:1420</code> en desarrollo. Usa la versión instalada (<code>.exe</code>/<code>.AppImage</code> del bundle) o ejecuta <code>npm run build</code> y reinicia.</p>
         <p class="mt-2">Las herramientas de reparación <strong>Renovar IP, Limpiar DNS y Reseteo Profundo</strong> no necesitan internet y deberían seguir disponibles.</p>
         <p class="mt-3 text-xs text-slate-500">Pulsa F5 o reinicia la app. Consola: F12 para ver errores.</p>
       </div>
