@@ -149,6 +149,14 @@
               <p class="card-desc">SSID, señal, canal, banda y velocidades del enlace activo.</p>
               <button id="btn-wifi" class="btn-primary">Estado Wi-Fi</button>
               <div id="wifi-out" class="mt-3 space-y-2"></div>
+              <div class="mt-4 border-t border-slate-800 pt-3">
+                <div class="flex items-center gap-2">
+                  <button id="btn-wifi-pwd" class="btn-secondary">Mostrar contraseña</button>
+                  <span class="text-[11px] leading-tight text-slate-500">Requiere admin en Windows; llavero en macOS; nmcli en Linux</span>
+                </div>
+                <div id="wifi-password-out" class="mt-3"></div>
+                <p class="mt-2 text-[11px] text-slate-500">La contraseña es sensible. No la compartas y se oculta por defecto.</p>
+              </div>
             </div>
 
             <div class="card">

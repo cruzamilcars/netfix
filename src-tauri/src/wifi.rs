@@ -282,6 +282,208 @@ fn parse_iw_link(info_output: &str, dev_info: &str) -> WifiInfo {
     info
 }
 
+// ────────────────────────────── Contraseña Wi-Fi ────
+
+#[derive(Serialize)]
+pub struct WifiPassword {
+    pub ssid: String,
+    /// None si la red es abierta (sin contraseña)
+    pub password: Option<String>,
+}
+
+fn parse_netsh_password(output: &str) -> Option<String> {
+    for raw in output.lines() {
+        let lower = raw.to_lowercase();
+        // Windows en inglés: "Key Content            : mypass"
+        // Windows en español: "Contenido de la clave            : mypass"
+        if lower.contains("key content") || lower.contains("contenido de la clave") {
+            if let Some(v) = after_colon(raw) {
+                let v = v.trim();
+                if !v.is_empty() {
+                    // Algunos sistemas muestran "(ausente)" o "<Not present>" si no hay clave
+                    let low_v = v.to_lowercase();
+                    if low_v.contains("ausente") || low_v.contains("not present") || low_v == "none" {
+                        return None;
+                    }
+                    return Some(v.to_string());
+                }
+                // Línea presente pero vacía → red abierta o sin permiso
+                return None;
+            }
+        }
+    }
+    None
+}
+
+fn current_ssid() -> Result<String, String> {
+    let info = get_wifi_info()?;
+    info.ssid
+        .ok_or_else(|| "No hay ninguna red Wi-Fi conectada.".to_string())
+}
+
+#[tauri::command]
+pub fn get_wifi_password() -> Result<WifiPassword, String> {
+    let ssid = current_ssid()?;
+    match RunningOs::detect() {
+        RunningOs::Windows => {
+            // netsh wlan show profile name="SSID" key=clear
+            // Requiere que el perfil exista; si no es admin puede devolver vacío.
+            let out = temp_path("netfix_wifi_pwd", "log");
+            // SSID con comillas escapadas para netsh
+            let safe_ssid = ssid.replace('"', "\"\"");
+            let name_arg = format!("name=\"{}\"", safe_ssid);
+            let code = run_capture_silent(
+                &["netsh", "wlan", "show", "profile", &name_arg, "key=clear"],
+                &out,
+            );
+            let content = read_output_file(&out);
+            let low = content.to_lowercase();
+            if low.contains("no se encontr") || low.contains("not found") || low.contains("there is no such wireless interface") {
+                return Err(format!("No se encontró el perfil Wi-Fi \"{ssid}\" (¿perfil borrado?)."));
+            }
+            if code.is_err() {
+                return Err(format!("No se pudo consultar el perfil \"{ssid}\" con netsh."));
+            }
+            if let Some(pwd) = parse_netsh_password(&content) {
+                Ok(WifiPassword { ssid, password: Some(pwd) })
+            } else {
+                // Diferencia entre red abierta y falta de permisos
+                if low.contains("siguridad") || low.contains("security") {
+                    // Busca si la autenticación es abierta
+                    if low.contains("open") || low.contains("abierta") {
+                        Ok(WifiPassword { ssid, password: None })
+                    } else {
+                        Err("No se pudo leer la contraseña (red con clave pero sin permiso). Ejecuta NetFix como administrador y vuelve a intentar.".into())
+                    }
+                } else if content.trim().is_empty() {
+                    Err("netsh no devolvió datos. Ejecuta NetFix como administrador.".into())
+                } else {
+                    // Probablemente red abierta
+                    Ok(WifiPassword { ssid, password: None })
+                }
+            }
+        }
+        RunningOs::Macos => {
+            // Intento 1: security find-generic-password -a SSID -w  (más genérico)
+            // Intento 2: con servicio AirPort
+            let mut last_err = String::new();
+            let ssid_clone = ssid.clone();
+            for args in [
+                vec!["security", "find-generic-password", "-a", &ssid_clone, "-w"],
+                vec!["security", "find-generic-password", "-D", "AirPort network password", "-a", &ssid_clone, "-w"],
+                vec!["security", "find-generic-password", "-a", &ssid_clone, "-s", "AirPort network password", "-w"],
+            ] {
+                let out = temp_path("netfix_wifi_pwd", "log");
+                let code = run_capture_silent(&args, &out);
+                let content = read_output_file(&out);
+                // security escribe la contraseña en stdout, errores en stderr (pero capturamos ambos en un archivo)
+                let pwd = content.trim().to_string();
+                // Si code == 0 y contenido no vacío y no es mensaje de error
+                if code.is_ok() && !pwd.is_empty() && !pwd.to_lowercase().contains("could not be found") && !pwd.to_lowercase().contains("no se encontr") {
+                    // pwd ya es la contraseña limpia
+                    // Filtramos líneas que no son la contraseña (security a veces añade warnings)
+                    let first_line = pwd.lines().next().unwrap_or("").trim();
+                    if !first_line.is_empty() {
+                        return Ok(WifiPassword { ssid, password: Some(first_line.to_string()) });
+                    }
+                }
+                // Códigos de error comunes: 44 = item not found, 51 = not found, 36 = no keychain
+                if code.is_ok() && pwd.is_empty() {
+                    last_err = "La contraseña no está en el llavero o la red es abierta.".into();
+                    continue;
+                }
+                last_err = pwd;
+                // Si el error indica que el llavero bloqueó el acceso, no reintentes ciegamente
+                if last_err.to_lowercase().contains("user cancelled") || last_err.to_lowercase().contains("auth") {
+                    break;
+                }
+            }
+            let low = last_err.to_lowercase();
+            if low.contains("could not be found") || low.contains("no se encontr") || low.contains("44") || last_err.trim().is_empty() {
+                // Intenta verificar si es red abierta consultando airport (auth == open)
+                if let Ok(info) = get_wifi_info() {
+                    if let Some(auth) = info.auth {
+                        if auth.to_lowercase().contains("open") {
+                            return Ok(WifiPassword { ssid, password: None });
+                        }
+                    }
+                }
+                return Err(format!("No se encontró la contraseña para \"{ssid}\" en el llavero. Si la red es abierta no tiene contraseña; si no, macOS pedirá permiso de acceso al llavero — acepta el diálogo y vuelve a intentar."));
+            }
+            Err(format!("No se pudo leer la contraseña: {last_err}. macOS requiere autorizar el acceso al llavero."))
+        }
+        RunningOs::Linux => {
+            // Intento con nmcli (no requiere root si el usuario tiene permiso)
+            let mut pwd: Option<String> = None;
+            let mut nmcli_found = false;
+            // 1) Intento directo por PSK
+            {
+                let out = temp_path("netfix_wifi_pwd", "log");
+                let code = run_capture_silent(
+                    &["nmcli", "-s", "-g", "802-11-wireless-security.psk", "connection", "show", &ssid],
+                    &out,
+                );
+                if code.is_ok() {
+                    nmcli_found = true;
+                    let content = read_output_file(&out).trim().to_string();
+                    if !content.is_empty() {
+                        pwd = Some(content.lines().next().unwrap_or("").trim().to_string());
+                    }
+                }
+            }
+            if pwd.is_none() {
+                // 2) Intento leyendo todo el perfil y buscando psk
+                let out = temp_path("netfix_wifi_pwd2", "log");
+                if run_capture_silent(&["nmcli", "-s", "connection", "show", &ssid], &out).is_ok() {
+                    nmcli_found = true;
+                    let content = read_output_file(&out);
+                    for line in content.lines() {
+                        let low = line.to_lowercase();
+                        if low.contains("802-11-wireless-security.psk") && line.contains(':') {
+                            if let Some(v) = after_colon(line) {
+                                let v = v.trim();
+                                if !v.is_empty() && v != "--" {
+                                    pwd = Some(v.to_string());
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if let Some(p) = pwd {
+                if p.is_empty() || p == "--" {
+                    Ok(WifiPassword { ssid, password: None })
+                } else {
+                    Ok(WifiPassword { ssid, password: Some(p) })
+                }
+            } else if nmcli_found {
+                // nmcli encontrado pero sin psk → probablemente red abierta
+                // Verifica si la conexión existe pero es open
+                let out = temp_path("netfix_wifi_pwd3", "log");
+                if run_capture_silent(&["nmcli", "-g", "802-11-wireless-security.key-mgmt", "connection", "show", &ssid], &out).is_ok() {
+                    let km = read_output_file(&out).trim().to_lowercase();
+                    if km.is_empty() || km == "--" || km.contains("none") {
+                        return Ok(WifiPassword { ssid, password: None });
+                    }
+                }
+                Err(format!("No se pudo leer la contraseña para \"{ssid}\" con nmcli (¿red abierta o sin permiso?). Prueba ejecutar NetFix con sudo o revisa 'nmcli connection show \"{ssid}\"'." ))
+            } else {
+                // nmcli no disponible, intenta leer archivo de NetworkManager (requiere root)
+                let safe = ssid.replace('/', "_").replace('\\', "_");
+                let path = format!("/etc/NetworkManager/system-connections/{}.nmconnection", safe);
+                if std::path::Path::new(&path).exists() {
+                    return Err(format!("nmcli no está disponible y el archivo {path} requiere permisos de root. Ejecuta con sudo o instala NetworkManager."));
+                }
+                let path2 = format!("/etc/NetworkManager/system-connections/{}.nmlog", ssid);
+                let _ = path2;
+                Err("nmcli no está disponible. Instala NetworkManager (nmcli) para consultar la contraseña. En Linux la clave se guarda en /etc/NetworkManager/system-connections/ y requiere root.".into())
+            }
+        }
+        RunningOs::Other => Err("Sistema operativo no soportado".into()),
+    }
+}
+
 // ────────────────────────────── Comando ────
 
 #[tauri::command]

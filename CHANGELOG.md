@@ -2,6 +2,15 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
+## [0.6.0] — 2026-09-01
+
+### Añadido
+- **Mostrar contraseña Wi-Fi** (`src-tauri/src/wifi.rs:get_wifi_password`, `index.html:147-155`, `src/main.ts:42-53` `showWifiPassword`): botón “Mostrar contraseña” en la card Wi-Fi revela la clave de la red actualmente conectada, oculta por defecto (••••) con toggle Mostrar/Ocultar y botón Copiar. No loguea la clave; avisa si es red abierta.
+- Soporte multiplataforma: Windows (`netsh wlan show profile name="SSID" key=clear` + parse `Key Content`/`Contenido de la clave`), macOS (`security find-generic-password -a SSID -w` con fallbacks de servicio `AirPort` y manejo de diálogo del llavero), Linux (`nmcli -s -g psk` y `nmcli connection show`, con mensajes si requiere `sudo`/NetworkManager).
+
+### Seguridad
+- Contraseña nunca se registra en consola ni en informe de diagnóstico; UI advierte “No la compartas”. En Windows requiere admin si el perfil no es legible; en macOS requiere autorizar llavero; en Linux puede requerir `sudo` si `nmcli` no tiene permiso.
+
 ## [0.5.0] — 2026-08-31
 
 ### Corregido

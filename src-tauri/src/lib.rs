@@ -13,7 +13,7 @@ use diag::{dns_lookup, get_network_info, ping_host, trace_route};
 use history::{browser_history, delete_browser_history, get_browsers, get_dns_cache};
 use monitor::{kill_app, start_monitor, stop_monitor, MonitorState};
 use net_ops::{clear_dns_cache, get_os_info, net_action, save_export};
-use wifi::get_wifi_info;
+use wifi::{get_wifi_info, get_wifi_password};
 use qos::{apply_priority, clear_priority};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -30,6 +30,7 @@ pub fn run() {
             check_updates,
             get_app_version,
             get_wifi_info,
+            get_wifi_password,
             get_network_info,
             download_latest_release,
             ping_host,

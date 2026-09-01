@@ -53,6 +53,11 @@ interface WifiInfo {
   rx_rate_mbps: number | null;
 }
 
+interface WifiPassword {
+  ssid: string;
+  password: string | null;
+}
+
 interface PingResult {
   output: string;
   packets_received: number | null;
@@ -411,6 +416,85 @@ async function showWifiInfo() {
   } catch (e) {
     box.innerHTML = "";
     box.append(cardRow("Error", String(e)));
+  }
+}
+
+async function showWifiPassword() {
+  const box = $("#wifi-password-out") as HTMLDivElement;
+  const btn = $("#btn-wifi-pwd") as HTMLButtonElement;
+  box.innerHTML = "";
+  box.append(spinnerEl());
+  setBtnBusy(btn, true);
+  try {
+    const res = await invoke<WifiPassword>("get_wifi_password");
+    box.innerHTML = "";
+    box.append(cardRow("SSID", res.ssid));
+    if (res.password === null) {
+      box.append(cardRow("Contraseña", "Red abierta — sin contraseña"));
+      appendLog("info", `Wi-Fi "${res.ssid}" es una red abierta (sin contraseña).`);
+      return;
+    }
+    // Contenedor con contraseña oculta por defecto
+    const row = document.createElement("div");
+    row.className = "flex items-center gap-2 rounded-lg bg-slate-900/50 px-3 py-2 text-xs";
+    const label = document.createElement("span");
+    label.className = "shrink-0 text-slate-500";
+    label.textContent = "Contraseña";
+    const pwdWrap = document.createElement("div");
+    pwdWrap.className = "flex flex-1 items-center justify-end gap-2";
+    const pwdEl = document.createElement("span");
+    pwdEl.className = "break-all font-mono text-slate-200";
+    pwdEl.textContent = "••••••••";
+    let revealed = false;
+    const toggle = document.createElement("button");
+    toggle.className = "rounded border border-slate-700 px-2 py-1 text-[11px] text-slate-300 hover:bg-slate-800";
+    toggle.textContent = "Mostrar";
+    toggle.addEventListener("click", () => {
+      revealed = !revealed;
+      pwdEl.textContent = revealed ? (res.password as string) : "••••••••";
+      toggle.textContent = revealed ? "Ocultar" : "Mostrar";
+      if (revealed) appendLog("warn", "Contraseña Wi-Fi revelada en pantalla — no la compartas en capturas.");
+    });
+    const copy = document.createElement("button");
+    copy.className = "rounded bg-cyan-600 px-2 py-1 text-[11px] font-medium text-white hover:bg-cyan-500";
+    copy.textContent = "Copiar";
+    copy.addEventListener("click", () => {
+      void (async () => {
+        const pwd = res.password as string;
+        try {
+          await navigator.clipboard.writeText(pwd);
+          appendLog("success", `Contraseña de "${res.ssid}" copiada al portapapeles.`);
+          copy.textContent = "¡Copiada!";
+          setTimeout(() => (copy.textContent = "Copiar"), 1500);
+        } catch {
+          // Fallback textarea
+          const ta = document.createElement("textarea");
+          ta.value = pwd;
+          ta.style.position = "fixed";
+          ta.style.opacity = "0";
+          document.body.appendChild(ta);
+          ta.select();
+          try {
+            document.execCommand("copy");
+            appendLog("success", `Contraseña de "${res.ssid}" copiada.`);
+          } catch {
+            appendLog("error", "No se pudo copiar la contraseña.");
+          }
+          ta.remove();
+        }
+      })();
+    });
+    pwdWrap.append(pwdEl, toggle, copy);
+    row.append(label, pwdWrap);
+    box.append(row);
+    appendLog("success", `Contraseña de "${res.ssid}" obtenida (oculta por defecto).`);
+  } catch (e) {
+    box.innerHTML = "";
+    const msg = String(e);
+    box.append(cardRow("Error", msg));
+    appendLog("error", msg);
+  } finally {
+    setBtnBusy(btn, false);
   }
 }
 
@@ -1003,6 +1087,7 @@ $("#btn-copy-log").addEventListener("click", () => void copyConsole());
 // Diagnóstico
 $("#btn-netinfo").addEventListener("click", () => void showNetInfo());
 $("#btn-wifi").addEventListener("click", () => void showWifiInfo());
+$("#btn-wifi-pwd").addEventListener("click", () => void showWifiPassword());
 $("#btn-ping").addEventListener("click", () => void doPing());
 $("#btn-trace").addEventListener("click", () => void doTrace());
 $("#btn-nslookup").addEventListener("click", () => void doNslookup());
