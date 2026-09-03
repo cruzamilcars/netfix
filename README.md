@@ -11,7 +11,7 @@ Renew your IP, flush DNS, deep-reset Winsock, watch per-app traffic live, inspec
 [![License](https://img.shields.io/badge/license-MIT-green?style=flat-square)](LICENSE)
 [![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-blue?style=flat-square)](#platform-support)
 [![Rust](https://img.shields.io/badge/built%20with-Rust%20%2B%20Tauri%202-orange?style=flat-square)](https://tauri.app)
-[![Tests](https://img.shields.io/badge/tests-9%20passing-brightgreen?style=flat-square)](src-tauri/src/diag.rs)
+[![Tests](https://img.shields.io/badge/tests-16%20passing-brightgreen?style=flat-square)](src-tauri/src/diag.rs)
 
 ![NetFix demo — network diagnostics, live traffic monitor, history and QoS](docs/demo.gif)
 
@@ -66,7 +66,7 @@ Plus: exportable diagnostics report (`.txt`), copyable console (`Ctrl+Shift+C`),
 - **Rust backend** (Tauri 2) — no Electron, no bundled browser, ~6 MB binary
 - **Zero runtime dependencies for users** — everything calls native OS tools (`ipconfig`, `netsh`, `nmcli`, `nettop`, `ss`, `tc`) or reads local SQLite with `rusqlite`
 - **Per-OS elevation** done right: UAC via temp script (Windows), `osascript` with admin privileges (macOS), `pkexec` with absolute paths (Linux)
-- **9 unit tests** covering language-independent ping parsing (works on Windows in any locale), host validation (anti flag-injection) and WebKit/Firefox/Safari epoch conversions
+- **16 unit tests** covering language-independent ping parsing (works on Windows in any locale), host validation (anti flag-injection), WebKit/Firefox/Safari epoch conversions, Wi-Fi parsing (netsh/airport/iw) and version comparison
 - Frontend: TypeScript + Tailwind CSS 4 + Vite. Events stream traceroute lines and monitor snapshots to the UI in real time
 
 ```text
@@ -88,7 +88,7 @@ netfix/
 | Diagnostics | ✓ | ✓ | ✓ (with fallbacks) |
 | Monitor | ✓ | ✓ (per-app bytes) | ✓ |
 | History | ✓ Chromium+Firefox | ✓ +Safari | ✓ Chromium+Firefox |
-| QoS | ✓ DSCP 46 | ✗ [not natively possible](README.es.md#limitaciones-conocidas) | ⚠ experimental (cgroup v1) |
+| QoS | ✓ DSCP 46 | ✗ [not natively possible](README.es.md#limitaciones-conocidas) | ⚠ experimental (cgroup v1; on cgroup v2 only base qdisc, no per-process classify) |
 
 ## Build from source
 

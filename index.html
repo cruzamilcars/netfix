@@ -11,13 +11,13 @@
           var app = document.getElementById("app");
           if (fb && app && getComputedStyle(app).display === "none") {
             fb.style.display = "block";
-          } else if (fb && !document.getElementById("log")) {
+          } else if (fb && !document.getElementById("console-body")) {
             fb.style.display = "block";
           }
         }, 3000);
         window.addEventListener("DOMContentLoaded", function () {
           setTimeout(function () {
-            var log = document.getElementById("log");
+            var log = document.getElementById("console-body");
             var fb = document.getElementById("load-fallback");
             if (log && fb) {
               clearTimeout(timeout);
@@ -310,7 +310,7 @@
               </svg>
             </div>
           </div>
-          <div id="console-body" class="console-body h-56 overflow-y-auto px-4 py-3 font-mono text-[13px] leading-relaxed"></div>
+          <div id="console-body" class="console-body h-56 overflow-y-auto px-4 py-3 font-mono text-[13px] leading-relaxed" role="log" aria-live="polite"></div>
         </div>
       </section>
 
