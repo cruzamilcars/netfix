@@ -3,35 +3,24 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { LogicalSize, LogicalPosition } from "@tauri-apps/api/dpi";
 import "./styles.css";
+import { createDedup, createTtlCache, debounce } from "./utils/async";
+import { csvEscape, fmtBytes, fmtSpeed, relativeTime } from "./utils/format";
+import { isLocalHost } from "./utils/net";
+import { applyI18n, getLang, initLang, setLang, t, type I18nKey } from "./i18n";
 
-// ─── Types ───────────────────────────────────────────────────────
-
-type Action = "renew_ip" | "flush_dns" | "deep_reset";
-type LogLevel = "info" | "cmd" | "out" | "success" | "error" | "warn";
-type TabId = "actions" | "diag" | "monitor" | "history" | "qos";
-
-interface Summary { action: string; ok: boolean; steps_ok: number; steps_failed: number; elapsed_ms: number; }
-interface LogEvent { level: LogLevel; message: string; }
-interface OsInfo { name: string; detail: string; }
-interface NetInterface { name: string; mac: string | null; ipv4: string[]; gateway: string[]; dns: string[]; }
-interface NetworkInfo { os: string; interfaces: NetInterface[]; }
-interface WifiInfo { connected: boolean; ssid: string | null; bssid: string | null; signal_percent: number | null; signal_dbm: number | null; channel: string | null; band: string | null; radio_type: string | null; auth: string | null; tx_rate_mbps: number | null; rx_rate_mbps: number | null; }
-interface WifiPassword { ssid: string; password: string | null; }
-interface PingResult { output: string; packets_received: number | null; avg_ms: number | null; }
-interface AppTraffic { pid: number; name: string; connections: number; remote: string; rx: number; tx: number; }
-interface TrafficSnapshot { apps: AppTraffic[]; total_rx: number; total_tx: number; timestamp_ms: number; }
-interface DnsEntry { name: string; record_type: string; value: string; }
-interface BrowserInfo { id: string; label: string; path: string; }
-interface BrowserEntry { name: string; url: string; title: string; last_visit: string | null; }
-interface QosResult { os: string; message: string; needs_restart: boolean; }
-interface UpdateInfo { current: string; latest: string; update_available: boolean; url: string; }
+// ─── Types (ver src/types.ts) ──────────────────────────────────────
+import type {
+  Action, AppTraffic, BrowserEntry, BrowserInfo, DnsEntry, LogEvent, LogLevel,
+  NetworkInfo, OsInfo, PingResult, QosResult, Summary, TabId,
+  TrafficSnapshot, UpdateInfo, WifiInfo, WifiPassword,
+} from "./types";
 
 // ─── Constants ───────────────────────────────────────────────────
 
-const CONFIRM_TEXT: Record<Action, string> = {
-  renew_ip: "Se liberará tu dirección IP actual y se solicitará una nueva. Tu conexión se interrumpirá unos segundos. Además, el sistema pedirá permisos de administrador.",
-  flush_dns: "Se vaciará la caché DNS del sistema. El comando podrá pedir permisos de administrador.",
-  deep_reset: "Se restablecerá la pila de red por completo (Winsock, TCP/IP, DNS, interfaces). Perderás la conexión temporalmente y puede requerirse reiniciar el equipo. ¿Continuar?",
+const CONFIRM_KEY: Record<Action, I18nKey> = {
+  renew_ip: "confirm.renew_ip",
+  flush_dns: "confirm.flush_dns",
+  deep_reset: "confirm.deep_reset",
 };
 
 const LOG_ICONS: Record<LogLevel, string> = {
@@ -88,46 +77,22 @@ let consoleCollapsed = false;
 let logFilterText = "";
 let activeToastCount = 0;
 
-// Cache para resultados de diagnóstico
-const resultCache = new Map<string, { data: unknown; ts: number }>();
-// Dedup map para evitar clicks duplicados
-const pendingCalls = new Map<string, Promise<unknown>>();
+// Cache para resultados de diagnóstico (ver src/utils/async.ts)
+const diagCache = createTtlCache<unknown>(CACHE_TTL_MS);
+const dedupCalls = createDedup();
 
-// ─── Utilities ───────────────────────────────────────────────────
-
-function debounce<T extends (...args: unknown[]) => unknown>(fn: T, ms: number): T {
-  let timer: ReturnType<typeof setTimeout>;
-  return ((...args: unknown[]) => {
-    clearTimeout(timer);
-    timer = setTimeout(() => fn(...args), ms);
-  }) as unknown as T;
-}
-
-function relativeTime(ts: number): string {
-  const diff = Date.now() - ts;
-  if (diff < 5000) return "ahora";
-  if (diff < 60_000) return `hace ${Math.floor(diff / 1000)}s`;
-  if (diff < 3_600_000) return `hace ${Math.floor(diff / 60_000)}m`;
-  return new Date(ts).toLocaleTimeString("es-ES", { hour12: false });
-}
+// ─── Utilities (wrappers con la misma firma; impl. en src/utils/) ──
 
 function getCached<T>(key: string): T | null {
-  const entry = resultCache.get(key);
-  if (!entry) return null;
-  if (Date.now() - entry.ts > CACHE_TTL_MS) { resultCache.delete(key); return null; }
-  return entry.data as T;
+  return diagCache.get(key) as T | null;
 }
 
 function setCache(key: string, data: unknown): void {
-  resultCache.set(key, { data, ts: Date.now() });
+  diagCache.set(key, data);
 }
 
 async function deduped<T>(key: string, fn: () => Promise<T>): Promise<T> {
-  const existing = pendingCalls.get(key);
-  if (existing) return existing as Promise<T>;
-  const p = fn().finally(() => pendingCalls.delete(key));
-  pendingCalls.set(key, p);
-  return p;
+  return dedupCalls<T>(key, fn);
 }
 
 // ─── Toast system ────────────────────────────────────────────────
@@ -178,18 +143,7 @@ function hideProgress(): void {
 }
 
 // ─── Offline / sin conexión ──────────────────────────────────────
-
-function isLocalHost(host: string): boolean {
-  const h = host.trim().toLowerCase();
-  if (!h) return false;
-  if (h === "localhost" || h === "127.0.0.1" || h === "::1" || h === "0.0.0.0") return true;
-  if (h.startsWith("192.168.") || h.startsWith("10.")) return true;
-  if (h.startsWith("172.")) {
-    const second = Number(h.split(".")[1]);
-    if (!Number.isNaN(second) && second >= 16 && second <= 31) return true;
-  }
-  return false;
-}
+// isLocalHost vive en src/utils/net.ts (con tests).
 
 function updateOfflineBanner(showLog = false): void {
   const banner = document.getElementById("offline-banner") as HTMLDivElement | null;
@@ -248,7 +202,7 @@ function appendLog(level: LogLevel, message: string): void {
 
   const ts = document.createElement("span");
   ts.className = "log-ts";
-  ts.textContent = `[${relativeTime(Date.now())}]`;
+  ts.textContent = `[${relativeTime(Date.now(), getLang())}]`;
   ts.title = stamp();
 
   const icon = document.createElement("span");
@@ -318,7 +272,7 @@ function showBanner(state: "running" | "done", ok: boolean, extras?: string): vo
     spinner.className = "spinner";
     const text = document.createElement("span");
     text.className = "text-slate-300";
-    text.textContent = "Ejecutando operación… Se solicitarán permisos de administrador si es necesario.";
+    text.textContent = t("banner.running");
     statusBanner.className = "mt-5 hidden items-center gap-3 rounded-xl border border-slate-700 bg-slate-900/70 px-4 py-3 text-sm";
     statusBanner.append(spinner, text);
   } else {
@@ -331,7 +285,7 @@ function showBanner(state: "running" | "done", ok: boolean, extras?: string): vo
     const dot = document.createElement("span");
     dot.className = `h-2 w-2 shrink-0 rounded-full ${ok ? "bg-emerald-400" : "bg-rose-400"}`;
     const text = document.createElement("span");
-    text.textContent = extras ?? (ok ? "Operación completada con éxito." : "La operación terminó con errores. Revisa la consola.");
+    text.textContent = extras ?? (ok ? t("banner.done_ok") : t("banner.done_err"));
     statusBanner.append(dot, text);
   }
 }
@@ -360,7 +314,7 @@ function askConfirm(action: Action): void {
   modalTitle.textContent = document.querySelector<HTMLSpanElement>(
     `button[data-action="${action}"] .action-title`
   )!.textContent!;
-  modalText.textContent = CONFIRM_TEXT[action];
+  modalText.textContent = t(CONFIRM_KEY[action]);
   modal.classList.add("show");
   modalOk.focus();
 }
@@ -390,11 +344,11 @@ async function run(action: Action): Promise<void> {
     if (summary.ok) {
       showBanner("done", true, `Completado: ${summary.steps_ok} paso(s) OK en ${(summary.elapsed_ms / 1000).toFixed(1)} s.`);
       setCardStatus(cardBtn, "success");
-      showToast("success", `Renovar IP completado en ${(summary.elapsed_ms / 1000).toFixed(1)}s`);
+      showToast("success", `${t("toast.action_ok")} (${(summary.elapsed_ms / 1000).toFixed(1)}s)`);
     } else {
       showBanner("done", false, `${summary.steps_ok} paso(s) OK, ${summary.steps_failed} con error. Revisa la consola.`);
       setCardStatus(cardBtn, "error");
-      showToast("error", "La operación terminó con errores. Revisa la consola.");
+      showToast("error", t("toast.action_err"));
     }
   } catch (e) {
     appendLog("error", `Error interno al invocar la operación: ${e}`);
@@ -449,8 +403,18 @@ function spinnerEl(): HTMLElement {
 }
 
 function setBtnBusy(btn: HTMLButtonElement, on: boolean): void {
-  btn.disabled = on;
-  btn.textContent = on ? "Ejecutando…" : btn.dataset.idle ?? btn.textContent ?? "";
+  const label = btn.querySelector("[data-i18n]") ?? btn;
+  if (on) {
+    if (!btn.dataset.idle) btn.dataset.idle = label.textContent ?? "";
+    label.textContent = t("btn.running");
+    btn.disabled = true;
+  } else {
+    if (btn.dataset.idle) {
+      label.textContent = btn.dataset.idle;
+      delete btn.dataset.idle;
+    }
+    btn.disabled = false;
+  }
 }
 
 function hostValue(id: string): string {
@@ -465,7 +429,7 @@ async function showNetInfo(): Promise<void> {
   const cached = getCached<NetworkInfo>("netinfo");
   if (cached) {
     renderNetInfo(box, cached);
-    showToast("info", "Información de red cargada desde caché");
+    showToast("info", t("toast.net_cached"));
     return;
   }
 
@@ -478,7 +442,7 @@ async function showNetInfo(): Promise<void> {
     renderNetInfo(box, info);
   } catch (e) {
     box.innerHTML = "";
-    box.append(cardRow("Error", String(e)));
+    box.append(cardRow(t("row.error"), String(e)));
   } finally {
     hideProgress();
   }
@@ -488,7 +452,7 @@ function renderNetInfo(box: HTMLDivElement, info: NetworkInfo): void {
   box.innerHTML = "";
   let report = `OS: ${info.os}\n`;
   if (info.interfaces.length === 0) {
-    box.append(cardRow("Sistema", info.os), cardRow("Estado", "Sin interfaces activas detectadas"));
+    box.append(cardRow(t("row.system"), info.os), cardRow(t("row.status"), t("row.no_iface")));
     report += "Sin interfaces activas detectadas\n";
     diagAdd("Estado de la red", report);
     return;
@@ -513,7 +477,7 @@ async function showWifiInfo(): Promise<void> {
   const cached = getCached<WifiInfo>("wifi");
   if (cached) {
     renderWifiInfo(box, cached);
-    showToast("info", "Datos Wi-Fi cargados desde caché");
+    showToast("info", t("toast.wifi_cached"));
     return;
   }
 
@@ -526,7 +490,7 @@ async function showWifiInfo(): Promise<void> {
     renderWifiInfo(box, w);
   } catch (e) {
     box.innerHTML = "";
-    box.append(cardRow("Error", String(e)));
+    box.append(cardRow(t("row.error"), String(e)));
   } finally {
     hideProgress();
   }
@@ -535,17 +499,17 @@ async function showWifiInfo(): Promise<void> {
 function renderWifiInfo(box: HTMLDivElement, w: WifiInfo): void {
   box.innerHTML = "";
   if (!w.connected) {
-    box.append(cardRow("Estado", "Sin conexión Wi-Fi activa"));
+    box.append(cardRow(t("row.status"), t("row.no_wifi")));
     return;
   }
-  box.append(cardRow("SSID", w.ssid ?? "—"));
+  box.append(cardRow(t("row.ssid"), w.ssid ?? "—"));
   if (w.bssid) box.append(cardRow("BSSID", w.bssid));
-  if (w.signal_percent != null) box.append(cardRow("Señal", `${w.signal_percent}%`));
-  if (w.signal_dbm != null) box.append(cardRow("Señal", `${w.signal_dbm} dBm`));
-  box.append(cardRow("Canal", [w.channel, w.band].filter(Boolean).join(" · ") || "—"));
+  if (w.signal_percent != null) box.append(cardRow(t("row.signal"), `${w.signal_percent}%`));
+  if (w.signal_dbm != null) box.append(cardRow(t("row.signal"), `${w.signal_dbm} dBm`));
+  box.append(cardRow(t("row.channel"), [w.channel, w.band].filter(Boolean).join(" · ") || "—"));
   if (w.radio_type) box.append(cardRow("Radio", w.radio_type));
-  if (w.auth) box.append(cardRow("Seguridad", w.auth));
-  if (w.rx_rate_mbps != null || w.tx_rate_mbps != null) box.append(cardRow("Velocidad", `${w.rx_rate_mbps ?? "?"} ↓ / ${w.tx_rate_mbps ?? "?"} ↑ Mbps`));
+  if (w.auth) box.append(cardRow(t("row.security"), w.auth));
+  if (w.rx_rate_mbps != null || w.tx_rate_mbps != null) box.append(cardRow(t("row.speed"), `${w.rx_rate_mbps ?? "?"} ↓ / ${w.tx_rate_mbps ?? "?"} ↑ Mbps`));
   diagAdd(`Wi-Fi ${w.ssid ?? ""}`, `Señal: ${w.signal_percent != null ? w.signal_percent + "%" : w.signal_dbm + " dBm"} · Canal: ${w.channel ?? "—"} · ${w.band ?? ""} · ${w.radio_type ?? ""} · ${w.auth ?? ""}`);
 }
 
@@ -558,9 +522,9 @@ async function showWifiPassword(): Promise<void> {
   try {
     const res = await invoke<WifiPassword>("get_wifi_password");
     box.innerHTML = "";
-    box.append(cardRow("SSID", res.ssid));
+    box.append(cardRow(t("row.ssid"), res.ssid));
     if (res.password === null) {
-      box.append(cardRow("Contraseña", "Red abierta — sin contraseña"));
+      box.append(cardRow(t("row.password"), t("row.open")));
       appendLog("info", `Wi-Fi "${res.ssid}" es una red abierta (sin contraseña).`);
       return;
     }
@@ -568,7 +532,7 @@ async function showWifiPassword(): Promise<void> {
     row.className = "flex items-center gap-2 rounded-lg bg-slate-900/50 px-3 py-2 text-xs";
     const label = document.createElement("span");
     label.className = "shrink-0 text-slate-500";
-    label.textContent = "Contraseña";
+    label.textContent = t("row.password");
     const pwdWrap = document.createElement("div");
     pwdWrap.className = "flex flex-1 items-center justify-end gap-2";
     const pwdEl = document.createElement("span");
@@ -577,25 +541,25 @@ async function showWifiPassword(): Promise<void> {
     let revealed = false;
     const toggle = document.createElement("button");
     toggle.className = "rounded border border-slate-700 px-2 py-1 text-[11px] text-slate-300 hover:bg-slate-800 transition";
-    toggle.textContent = "Mostrar";
+    toggle.textContent = t("pwd.show");
     toggle.addEventListener("click", () => {
       revealed = !revealed;
       pwdEl.textContent = revealed ? (res.password as string) : "••••••••";
-      toggle.textContent = revealed ? "Ocultar" : "Mostrar";
+      toggle.textContent = revealed ? t("pwd.hide") : t("pwd.show");
       if (revealed) appendLog("warn", "Contraseña Wi-Fi revelada en pantalla — no la compartas en capturas.");
     });
     const copy = document.createElement("button");
     copy.className = "rounded bg-cyan-600 px-2 py-1 text-[11px] font-medium text-white hover:bg-cyan-500 transition";
-    copy.textContent = "Copiar";
+    copy.textContent = t("btn.copy");
     copy.addEventListener("click", () => {
       void (async () => {
         const pwd = res.password as string;
         try {
           await navigator.clipboard.writeText(pwd);
           appendLog("success", `Contraseña de "${res.ssid}" copiada al portapapeles.`);
-          showToast("success", "Contraseña copiada al portapapeles");
-          copy.textContent = "¡Copiada!";
-          setTimeout(() => (copy.textContent = "Copiar"), 1500);
+          showToast("success", t("toast.pwd_copied"));
+          copy.textContent = t("pwd.copied");
+          setTimeout(() => (copy.textContent = t("btn.copy")), 1500);
         } catch {
           const ta = document.createElement("textarea");
           ta.value = pwd;
@@ -606,10 +570,10 @@ async function showWifiPassword(): Promise<void> {
           try {
             document.execCommand("copy");
             appendLog("success", `Contraseña de "${res.ssid}" copiada.`);
-            showToast("success", "Contraseña copiada");
+            showToast("success", t("toast.pwd_copied"));
           } catch {
             appendLog("error", "No se pudo copiar la contraseña.");
-            showToast("error", "No se pudo copiar la contraseña");
+            showToast("error", t("toast.copy_fail"));
           }
           ta.remove();
         }
@@ -622,7 +586,7 @@ async function showWifiPassword(): Promise<void> {
   } catch (e) {
     box.innerHTML = "";
     const msg = String(e);
-    box.append(cardRow("Error", msg));
+    box.append(cardRow(t("row.error"), msg));
     appendLog("error", msg);
   } finally {
     setBtnBusy(btn, false);
@@ -643,16 +607,16 @@ const doPing = debounce(async function doPingInner(): Promise<void> {
     const r = await invoke<PingResult>("ping_host", { host });
     box.innerHTML = "";
     const received = r.packets_received ?? 0;
-    box.append(cardRow("Paquetes recibidos", `${received} / 4`));
-    if (r.avg_ms != null) box.append(cardRow("Latencia media", `${r.avg_ms.toFixed(1)} ms`));
+    box.append(cardRow(t("row.received"), `${received} / 4`));
+    if (r.avg_ms != null) box.append(cardRow(t("row.avg"), `${r.avg_ms.toFixed(1)} ms`));
     if (received === 0) {
-      const offlineHint = !navigator.onLine && !isLocalHost(host) ? " (sin conexión a internet)" : "";
-      box.append(cardRow("Estado", `Sin respuesta${offlineHint} — revisa la consola para el detalle.`));
+      const noNet = !navigator.onLine && !isLocalHost(host);
+      box.append(cardRow(t("row.status"), noNet ? t("row.no_reply_offline") : t("row.no_reply")));
     }
     diagAdd(`Ping ${host}`, `Recibidos: ${received}/4${r.avg_ms != null ? ` · Latencia media: ${r.avg_ms.toFixed(1)} ms` : ""}`);
   } catch (e) {
     box.innerHTML = "";
-    box.append(cardRow("Error", String(e)));
+    box.append(cardRow(t("row.error"), String(e)));
     diagAdd(`Ping ${host}`, `Error: ${e}`);
   } finally {
     setBtnBusy(btn, false);
@@ -697,17 +661,7 @@ const doNslookup = debounce(async function doNslookupInner(): Promise<void> {
 }, 300);
 
 // ─── Monitor ─────────────────────────────────────────────────────
-
-function fmtBytes(n: number): string {
-  if (n >= 1073741824) return `${(n / 1073741824).toFixed(2)} GB`;
-  if (n >= 1048576) return `${(n / 1048576).toFixed(1)} MB`;
-  if (n >= 1024) return `${(n / 1024).toFixed(0)} KB`;
-  return `${n} B`;
-}
-
-function fmtSpeed(n: number): string {
-  return `${fmtBytes(n)}/s`;
-}
+// fmtBytes/fmtSpeed viven en src/utils/format.ts (con tests).
 
 function sortedApps(): AppTraffic[] {
   const { key, dir } = monitorSort;
@@ -743,9 +697,9 @@ function renderMonitor(): void {
   }
 
   if (!monitorRunning || monitorApps.length === 0) {
-    body.innerHTML = `<tr><td colspan="7" class="px-3 py-6 text-center text-slate-500"><div class="empty-state"><span class="empty-state-icon" aria-hidden="true">📊</span><p class="empty-state-text">${
-      monitorRunning ? "Muestreando…" : "El monitor está detenido. Haz clic en «Iniciar monitor» para comenzar."
-    }</p></div></td></tr>`;
+    const emptyMsg = monitorRunning ? t("monitor.sampling") : t("empty.monitor");
+    body.innerHTML = `<tr><td colspan="7" class="px-3 py-6 text-center text-slate-500"><div class="empty-state"><span class="empty-state-icon" aria-hidden="true">📊</span><p class="empty-state-text"></p></div></td></tr>`;
+    body.querySelector(".empty-state-text")!.textContent = emptyMsg;
     return;
   }
 
@@ -782,14 +736,14 @@ function renderMonitor(): void {
     tdKill.className = "px-3 py-2 text-right";
     const kill = document.createElement("button");
     kill.className = "rounded border border-rose-500/40 px-2 py-0.5 text-[11px] text-rose-400 transition hover:bg-rose-500/10";
-    kill.textContent = "Terminar";
-    kill.setAttribute("aria-label", `Terminar proceso ${app.name} (PID ${app.pid})`);
+    kill.textContent = t("btn.kill");
+    kill.setAttribute("aria-label", `${t("btn.kill")} ${app.name} (PID ${app.pid})`);
     kill.addEventListener("click", () => {
       void (async () => {
         try {
           await invoke("kill_app", { pid: app.pid });
           appendLog("success", `Proceso ${app.name} (PID ${app.pid}) terminado.`);
-          showToast("success", `${app.name} terminado`);
+          showToast("success", t("toast.proc_done"));
         } catch (e) {
           appendLog("error", String(e));
           showToast("error", String(e));
@@ -811,7 +765,7 @@ async function startMonitor(): Promise<void> {
     start.disabled = true;
     stop.disabled = false;
     renderMonitor();
-    showToast("info", "Monitor de tráfico iniciado");
+    showToast("info", t("toast.mon_started"));
   } catch (e) {
     appendLog("error", String(e));
   }
@@ -830,7 +784,7 @@ async function stopMonitor(): Promise<void> {
     start.disabled = false;
     stop.disabled = true;
     renderMonitor();
-    showToast("info", "Monitor de tráfico detenido");
+    showToast("info", t("toast.mon_stopped"));
   } catch (e) {
     appendLog("error", String(e));
   }
@@ -847,16 +801,16 @@ async function showDnsCache(): Promise<void> {
     const entries = await invoke<DnsEntry[]>("get_dns_cache");
     box.innerHTML = "";
     if (entries.length === 0) {
-      box.append(cardRow("Caché", "Vacía o no consultable en este sistema (macOS no la expone)."));
+      box.append(cardRow(t("row.cache"), t("row.cache_empty")));
       return;
     }
     for (const e of entries.slice(0, 100)) {
       box.append(cardRow(e.name, [e.record_type, e.value].filter(Boolean).join(" · ")));
     }
-    if (entries.length > 100) box.append(cardRow("…", `${entries.length - 100} entradas más`));
+    if (entries.length > 100) box.append(cardRow("…", `${entries.length - 100} ${t("row.more_entries")}`));
   } catch (e) {
     box.innerHTML = "";
-    box.append(cardRow("Error", String(e)));
+    box.append(cardRow(t("row.error"), String(e)));
   } finally {
     hideProgress();
   }
@@ -868,7 +822,7 @@ async function flushDnsCache(): Promise<void> {
   try {
     const s = await invoke<Summary>("clear_dns_cache");
     appendLog(s.ok ? "success" : "error", s.ok ? "Caché DNS limpiada." : "Falló al limpiar la caché DNS.");
-    showToast(s.ok ? "success" : "error", s.ok ? "Caché DNS limpiada" : "Error al limpiar caché DNS");
+    showToast(s.ok ? "success" : "error", s.ok ? t("toast.dns_flushed") : t("toast.action_err"));
   } catch (e) {
     appendLog("error", String(e));
     showToast("error", String(e));
@@ -885,7 +839,7 @@ async function loadBrowsers(): Promise<void> {
     const browsers = await invoke<BrowserInfo[]>("get_browsers");
     box.innerHTML = "";
     if (browsers.length === 0) {
-      box.append(cardRow("Navegadores", "Ninguno detectado"));
+      box.append(cardRow(t("row.browsers"), t("row.none")));
       return;
     }
     for (const b of browsers) {
@@ -898,11 +852,11 @@ async function loadBrowsers(): Promise<void> {
       actions.className = "flex gap-2";
       const view = document.createElement("button");
       view.className = "btn-mini";
-      view.textContent = "Ver historial";
+      view.textContent = t("btn.view_history");
       view.addEventListener("click", () => void showHistory(b));
       const del = document.createElement("button");
       del.className = "btn-mini btn-mini-danger";
-      del.textContent = "Borrar";
+      del.textContent = t("btn.delete");
       del.addEventListener("click", () => void confirmDeleteHistory(b));
       actions.append(view, del);
       row.append(label, actions);
@@ -910,7 +864,7 @@ async function loadBrowsers(): Promise<void> {
     }
   } catch (e) {
     box.innerHTML = "";
-    box.append(cardRow("Error", String(e)));
+    box.append(cardRow(t("row.error"), String(e)));
   }
 }
 
@@ -929,7 +883,7 @@ async function showHistory(b: BrowserInfo): Promise<void> {
   } catch (e) {
     historyEntries = [];
     box.innerHTML = "";
-    box.append(cardRow("Error", String(e)));
+    box.append(cardRow(t("row.error"), String(e)));
   }
 }
 
@@ -939,7 +893,7 @@ function renderHistoryList(): void {
 
   if (historyEntries.length === 0) {
     if (historyBrowserLabel) {
-      box.append(cardRow(historyBrowserLabel, "Sin entradas (o base bloqueada por el navegador abierto)."));
+      box.append(cardRow(historyBrowserLabel, t("row.no_history")));
     }
     return;
   }
@@ -952,7 +906,7 @@ function renderHistoryList(): void {
 
   const h = document.createElement("div");
   h.className = "text-xs font-semibold uppercase tracking-wide text-cyan-300";
-  h.textContent = `${historyBrowserLabel} — ${visible.length}${filter ? ` de ${historyEntries.length}` : ""} entradas`;
+  h.textContent = `${historyBrowserLabel} — ${visible.length}${filter ? ` ${t("row.of")} ${historyEntries.length}` : ""} ${t("row.entries")}`;
   box.append(h);
 
   for (const e of visible) {
@@ -973,9 +927,7 @@ function renderHistoryList(): void {
   }
 }
 
-function csvEscape(v: string): string {
-  return `"${String(v).replace(/"/g, '""')}"`;
-}
+// csvEscape vive en src/utils/format.ts (con tests).
 
 async function exportHistoryCsv(): Promise<void> {
   if (historyEntries.length === 0) return;
@@ -986,10 +938,10 @@ async function exportHistoryCsv(): Promise<void> {
   const slug = historyBrowserLabel.toLowerCase().replace(/[^a-z0-9]+/g, "-");
   try {
     await invoke("save_export", { filename: `netfix_historial_${slug}.csv`, contents: lines.join("\r\n") });
-    showToast("success", "Historial exportado a CSV");
+    showToast("success", t("toast.history_csv"));
   } catch (err) {
     appendLog("error", String(err));
-    showToast("error", "Error al exportar CSV");
+    showToast("error", t("toast.action_err"));
   }
 }
 
@@ -1005,7 +957,7 @@ async function exportDiagReport(): Promise<void> {
   const contents = `NetFix — Informe de diagnóstico\nGenerado: ${new Date().toLocaleString("es-ES")}\n\n` + diagReportLines.join("\n");
   try {
     await invoke("save_export", { filename: `netfix_diagnostico_${stamp2}.txt`, contents });
-    showToast("success", "Informe de diagnóstico exportado");
+    showToast("success", t("toast.diag_exported"));
   } catch (err) {
     appendLog("error", String(err));
   }
@@ -1019,7 +971,7 @@ async function copyConsole(): Promise<void> {
   try {
     await navigator.clipboard.writeText(text);
     appendLog("info", "Consola copiada al portapapeles.");
-    showToast("info", "Consola copiada");
+    showToast("info", t("toast.console_copied"));
   } catch {
     const ta = document.createElement("textarea");
     ta.value = text;
@@ -1030,10 +982,10 @@ async function copyConsole(): Promise<void> {
     try {
       document.execCommand("copy");
       appendLog("info", "Consola copiada al portapapeles.");
-      showToast("info", "Consola copiada");
+      showToast("info", t("toast.console_copied"));
     } catch {
       appendLog("error", "No se pudo copiar la consola.");
-      showToast("error", "No se pudo copiar la consola");
+      showToast("error", t("toast.copy_fail"));
     }
     ta.remove();
   }
@@ -1041,8 +993,8 @@ async function copyConsole(): Promise<void> {
 
 async function confirmDeleteHistory(b: BrowserInfo): Promise<void> {
   pendingAction = null;
-  modalTitle.textContent = `Borrar historial de ${b.label}`;
-  modalText.textContent = "Se eliminará la base de historial local de este navegador. Si está abierto, fallará: ciérralo primero. Esta acción no se puede deshacer.";
+  modalTitle.textContent = `${t("delhist.title")} ${b.label}`;
+  modalText.textContent = t("delhist.text");
   modal.classList.add("show");
   const ok = modalOk;
   ok.dataset.action = "delete_browser";
@@ -1057,19 +1009,19 @@ async function applyQos(): Promise<void> {
   const proc = hostValue("#in-qos-proc");
   if (!proc) {
     appendLog("error", "Indica el nombre del proceso primero.");
-    showToast("warn", "Introduce el nombre de un proceso");
+    showToast("warn", t("toast.need_proc"));
     return;
   }
   setBtnBusy(btn, true);
   try {
     const r = await invoke<QosResult>("apply_priority", { processName: proc });
     box.innerHTML = "";
-    box.append(cardRow("Prioridad", r.message));
-    showToast("success", "Prioridad QoS aplicada");
+    box.append(cardRow(t("row.priority"), r.message));
+    showToast("success", t("toast.done_qos"));
     if (r.needs_restart) appendLog("info", "Reinicia la aplicación marcada para que el cambio surta efecto.");
   } catch (e) {
     box.innerHTML = "";
-    box.append(cardRow("Error", String(e)));
+    box.append(cardRow(t("row.error"), String(e)));
     showToast("error", String(e));
   } finally {
     setBtnBusy(btn, false);
@@ -1082,18 +1034,18 @@ async function clearQos(): Promise<void> {
   const proc = hostValue("#in-qos-proc");
   if (!proc) {
     appendLog("error", "Indica el nombre del proceso primero.");
-    showToast("warn", "Introduce el nombre de un proceso");
+    showToast("warn", t("toast.need_proc"));
     return;
   }
   setBtnBusy(btn, true);
   try {
     const r = await invoke<QosResult>("clear_priority", { processName: proc });
     box.innerHTML = "";
-    box.append(cardRow("Prioridad", r.message));
-    showToast("success", "Prioridad QoS eliminada");
+    box.append(cardRow(t("row.priority"), r.message));
+    showToast("success", t("toast.cleared_qos"));
   } catch (e) {
     box.innerHTML = "";
-    box.append(cardRow("Error", String(e)));
+    box.append(cardRow(t("row.error"), String(e)));
     showToast("error", String(e));
   } finally {
     setBtnBusy(btn, false);
@@ -1102,7 +1054,19 @@ async function clearQos(): Promise<void> {
 
 // ─── Init ────────────────────────────────────────────────────────
 
+function switchLang(): void {
+  setLang(getLang() === "es" ? "en" : "es");
+  applyI18n();
+  // Las cabeceras ordenables cachean su texto base: invalidar y repintar.
+  document.querySelectorAll<HTMLElement>("#mon-head-row th[data-sort]").forEach((th) => {
+    delete th.dataset.base;
+  });
+  if (monitorRunning) renderMonitor();
+}
+
 async function init(): Promise<void> {
+  initLang();
+  applyI18n();
   updateOfflineBanner(false);
   window.addEventListener("online", () => updateOfflineBanner(true));
   window.addEventListener("offline", () => updateOfflineBanner(true));
@@ -1143,7 +1107,7 @@ async function init(): Promise<void> {
       } catch { /* ignora */ }
     }
   } catch {
-    osChip.textContent = "Sistema no detectado";
+    osChip.textContent = t("os.unknown");
   }
 
   try {
@@ -1183,7 +1147,7 @@ modalOk.addEventListener("click", () => {
       try {
         await invoke("delete_browser_history", { browserId });
         appendLog("success", "Historial eliminado. Los navegadores lo recrearán al cerrar.");
-        showToast("success", "Historial eliminado");
+        showToast("success", t("toast.history_deleted"));
       } catch (e) {
         appendLog("error", String(e));
         showToast("error", String(e));
@@ -1257,6 +1221,9 @@ consoleHeader.addEventListener("keydown", (e) => {
 // Console filter
 consoleFilter.addEventListener("input", debounce(filterConsole, 150));
 
+// Language toggle (ES/EN, persisted)
+$("#btn-lang").addEventListener("click", switchLang);
+
 // Shortcuts overlay
 $("#btn-shortcuts-help").addEventListener("click", () => shortcutsOverlay.classList.add("show"));
 $("#btn-shortcuts-close").addEventListener("click", closeShortcuts);
@@ -1267,7 +1234,7 @@ $("#btn-check-updates").addEventListener("click", () => {
   void (async () => {
     if (!navigator.onLine) {
       appendLog("warn", "Sin conexión a internet — la búsqueda de actualizaciones requiere internet.");
-      showToast("warn", "Sin conexión — no se pueden buscar actualizaciones");
+      showToast("warn", t("toast.offline"));
       return;
     }
     appendLog("info", "Buscando actualizaciones en GitHub Releases…");
@@ -1279,10 +1246,10 @@ $("#btn-check-updates").addEventListener("click", () => {
         ($("#btn-download-update") as HTMLButtonElement).style.display = "inline";
         ($("#download-update-area") as HTMLElement).classList.remove("hidden");
         ($("#download-update-status") as HTMLElement).textContent = "";
-        showToast("info", `Nueva versión disponible: ${u.latest}`);
+        showToast("info", `${t("toast.update_avail")}: ${u.latest}`);
       } else {
         appendLog("info", `Estás en la última versión (${u.current}).`);
-        showToast("info", `Ya tienes la última versión (${u.current})`);
+        showToast("info", `${t("toast.up_to_date")} (${u.current})`);
         ($("#btn-download-update") as HTMLButtonElement).style.display = "none";
         ($("#download-update-area") as HTMLElement).classList.add("hidden");
       }
@@ -1303,27 +1270,35 @@ $("#btn-download-update").addEventListener("click", () => {
   void (async () => {
     if (!navigator.onLine) {
       appendLog("warn", "Sin conexión a internet — la descarga requiere internet.");
-      showToast("warn", "Sin conexión — no se puede descargar");
+      showToast("warn", t("toast.offline"));
       return;
     }
     const statusEl = $("#download-update-status") as HTMLElement;
     const btn = $("#btn-download-update") as HTMLButtonElement;
     btn.disabled = true;
-    btn.textContent = "Descargando…";
-    statusEl.textContent = "Descargando binario…";
+    // data-i18n span inside: update it if present so applyI18n stays consistent
+    const btnLabel = btn.querySelector("[data-i18n]") ?? btn;
+    if (!btn.dataset.idle) btn.dataset.idle = btnLabel.textContent ?? "";
+    btnLabel.textContent = t("btn.downloading");
+    statusEl.textContent = t("dl.status_bin");
     showProgress();
     try {
       const path = await invoke<string>("download_latest_release");
-      statusEl.textContent = `¡Descargado en ${path}!`;
+      statusEl.textContent = `${t("dl.done")} ${path}!`;
       appendLog("success", `Actualización descargada: ${path}`);
-      showToast("success", "Actualización descargada correctamente");
+      showToast("success", t("toast.dl_ok"));
     } catch (e) {
-      statusEl.textContent = `Error: ${e}`;
+      statusEl.textContent = `${t("row.error")}: ${e}`;
       appendLog("error", String(e));
-      showToast("error", `Error de descarga: ${e}`);
+      showToast("error", `${t("toast.dl_err")}: ${e}`);
     } finally {
       btn.disabled = false;
-      btn.textContent = "⬇ Descargar última versión";
+      if (btn.dataset.idle) {
+        btnLabel.textContent = btn.dataset.idle;
+        delete btn.dataset.idle;
+      } else {
+        btnLabel.textContent = t("btn.download_update");
+      }
       hideProgress();
     }
   })();

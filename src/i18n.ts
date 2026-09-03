@@ -1,0 +1,344 @@
+/** Minimal ES/EN i18n for the frontend static UI + short dynamic labels.
+ *  Console log narratives stay in Spanish (v1 scope, documented).
+ *  Backend (Rust) messages stay in Spanish as well.
+ */
+
+export type Lang = "es" | "en";
+
+const KEY = "netfix_lang";
+
+const STRINGS = {
+  "meta.title": ["NetFix — Restablecer red", "NetFix — Network repair"],
+  "header.subtitle": ["Diagnóstico y reinicio de conexiones de red", "Network diagnostics and repair"],
+  "lang.toggle": ["EN", "ES"],
+  "lang.toggle.aria": ["Cambiar idioma a inglés", "Switch language to Spanish"],
+  "shortcuts.help.aria": ["Ver atajos de teclado", "View keyboard shortcuts"],
+  "shortcuts.help.title": ["Atajos de teclado", "Keyboard shortcuts"],
+  "os.detecting": ["Detectando sistema…", "Detecting system…"],
+  "os.unknown": ["Sistema no detectado", "System not detected"],
+  "admin.btn": ["⚡ Reiniciar como admin", "⚡ Restart as admin"],
+  "admin.btn.title": [
+    "Permite ver bytes por aplicación (ETW) y aplicar QoS sin repetir UAC",
+    "Allows per-app bytes (ETW) and QoS without repeated UAC prompts",
+  ],
+  "admin.btn.aria": ["Reiniciar como administrador", "Restart as administrator"],
+  "offline.title": ["Modo sin conexión", "Offline mode"],
+  "offline.hide.title": ["Ocultar hasta que cambie la conexión", "Hide until the connection changes"],
+  "offline.body.html": [
+    "<strong>Modo sin conexión</strong> — No hay acceso a internet. Las herramientas de reparación <em>Renovar IP, Limpiar DNS y Reseteo Profundo</em> funcionan igualmente porque usan comandos locales del sistema. <em>Ping, Traceroute, NSLookup</em> y <em>buscar actualizaciones</em> requieren internet.",
+    "<strong>Offline mode</strong> — No internet access. The repair tools <em>Renew IP, Flush DNS and Deep Reset</em> still work because they use local system commands. <em>Ping, Traceroute, NSLookup</em> and <em>checking for updates</em> require internet.",
+  ],
+  "card.ping.desc.html": [
+    'Comprueba la latencia hacia un host (4 paquetes). <span class="offline-hint text-amber-300">Requiere internet si el host es externo.</span>',
+    'Check latency to a host (4 packets). <span class="offline-hint text-amber-300">Requires internet for external hosts.</span>',
+  ],
+  "card.trace.desc.html": [
+    'Ruta de paquetes hacia el host (hasta 20 saltos, salida en consola). <span class="offline-hint text-amber-300">Requiere internet.</span>',
+    'Packet route to the host (up to 20 hops, output in the console). <span class="offline-hint text-amber-300">Requires internet.</span>',
+  ],
+  "card.dns.desc.html": [
+    'Resuelve un nombre de dominio (nslookup). <span class="offline-hint text-amber-300">Requiere internet si el dominio es externo.</span>',
+    'Resolve a domain name (nslookup). <span class="offline-hint text-amber-300">Requires internet for external domains.</span>',
+  ],
+  "monitor.note.html": [
+    "En Windows/Linux la tabla muestra conexiones activas; los totales de Rx/Tx son acumulados de la interfaz. En macOS se muestran bytes por proceso vía nettop.",
+    "On Windows/Linux the table shows active connections; Rx/Tx totals accumulate per interface. On macOS per-process bytes are shown via nettop.",
+  ],
+  "qos.win.html": [
+    '<strong class="text-slate-300">Windows:</strong> crea una política DSCP 46 (EF) por ejecutable en el registro + <code>gpupdate /force</code>. El router debe respetar el marcado.',
+    '<strong class="text-slate-300">Windows:</strong> creates a DSCP 46 (EF) policy per executable in the registry + <code>gpupdate /force</code>. The router must honor the marking.',
+  ],
+  "qos.linux.html": [
+    "<strong class=\"text-slate-300\">Linux:</strong> qdisc HTB con clases alta/baja + cgroup (experimental).",
+    "<strong class=\"text-slate-300\">Linux:</strong> HTB qdisc with high/low classes + cgroup (experimental).",
+  ],
+  "qos.macos.html": [
+    "<strong class=\"text-slate-300\">macOS:</strong> no soportado de forma nativa (el botón devolverá un error informativo).",
+    "<strong class=\"text-slate-300\">macOS:</strong> not natively supported (the button will return an informational error).",
+  ],
+  "btn.copy.title": ["Copiar consola (Ctrl+Shift+C)", "Copy console (Ctrl+Shift+C)"],
+  "btn.clear.title": ["Limpiar consola (Ctrl+L)", "Clear console (Ctrl+L)"],
+  "offline.hide": ["Ocultar", "Hide"],
+  "offline.hide.aria": ["Ocultar banner offline", "Hide offline banner"],
+  "nav.actions": ["Acciones", "Actions"],
+  "nav.diag": ["Diagnóstico", "Diagnostics"],
+  "nav.monitor": ["Monitor", "Monitor"],
+  "nav.history": ["Historial", "History"],
+  "nav.qos": ["Prioridad", "Priority"],
+  "nav.aria": ["Navegación principal", "Main navigation"],
+  "action.renew.title": ["Renovar IP", "Renew IP"],
+  "action.renew.desc": ["Libera y solicita una nueva dirección IP", "Release and request a new IP address"],
+  "action.renew.aria": ["Renovar dirección IP", "Renew IP address"],
+  "action.flush.title": ["Limpiar DNS (Flush)", "Flush DNS"],
+  "action.flush.desc": ["Vacía la caché de resolución DNS", "Clear the DNS resolver cache"],
+  "action.flush.aria": ["Limpiar caché DNS", "Flush DNS cache"],
+  "action.deep.title": ["Reseteo Profundo de Red", "Deep Network Reset"],
+  "action.deep.desc": ["Restablece la pila de red por completo", "Fully reset the network stack"],
+  "action.deep.aria": ["Reseteo profundo de red", "Deep network reset"],
+  "confirm.renew_ip": [
+    "Se liberará tu dirección IP actual y se solicitará una nueva. Tu conexión se interrumpirá unos segundos. Además, el sistema pedirá permisos de administrador.",
+    "Your current IP address will be released and a new one requested. Your connection will drop for a few seconds. The system will also ask for administrator permission.",
+  ],
+  "confirm.flush_dns": [
+    "Se vaciará la caché DNS del sistema. El comando podrá pedir permisos de administrador.",
+    "The system DNS cache will be flushed. The command may ask for administrator permission.",
+  ],
+  "confirm.deep_reset": [
+    "Se restablecerá la pila de red por completo (Winsock, TCP/IP, DNS, interfaces). Perderás la conexión temporalmente y puede requerirse reiniciar el equipo. ¿Continuar?",
+    "The network stack will be fully reset (Winsock, TCP/IP, DNS, interfaces). You will lose connectivity temporarily and a reboot may be required. Continue?",
+  ],
+  "btn.export_diag": ["Exportar informe (.txt)", "Export report (.txt)"],
+  "btn.export_diag.aria": ["Exportar informe de diagnóstico", "Export diagnostics report"],
+  "card.netinfo.title": ["Estado de la red", "Network status"],
+  "card.netinfo.desc": ["Interfaces activas, IP, puerta de enlace y DNS.", "Active interfaces, IP, gateway and DNS."],
+  "btn.netinfo": ["Obtener información", "Get info"],
+  "btn.netinfo.aria": ["Obtener información de red", "Get network information"],
+  "empty.netinfo": ['Haz clic en "Obtener información" para ver el estado de la red', 'Click "Get info" to see the network status'],
+  "card.wifi.title": ["Wi-Fi", "Wi-Fi"],
+  "card.wifi.desc": ["SSID, señal, canal, banda y velocidades del enlace activo.", "SSID, signal, channel, band and active link speeds."],
+  "btn.wifi": ["Estado Wi-Fi", "Wi-Fi status"],
+  "btn.wifi.aria": ["Ver estado Wi-Fi", "View Wi-Fi status"],
+  "empty.wifi": ['Haz clic en "Estado Wi-Fi" para ver los datos de la red inalámbrica', 'Click "Wi-Fi status" to see wireless data'],
+  "btn.wifi_pwd": ["Mostrar contraseña", "Show password"],
+  "btn.wifi_pwd.aria": ["Mostrar contraseña Wi-Fi", "Show Wi-Fi password"],
+  "wifi.pwd.hint": [
+    "Requiere admin en Windows; llavero en macOS; nmcli en Linux",
+    "Requires admin on Windows; keychain on macOS; nmcli on Linux",
+  ],
+  "wifi.pwd.warn": [
+    "La contraseña es sensible. No la compartas y se oculta por defecto.",
+    "The password is sensitive. Never share it; hidden by default.",
+  ],
+  "card.ping.title": ["Ping", "Ping"],
+  "btn.ping": ["Ping", "Ping"],
+  "btn.ping.aria": ["Ejecutar ping", "Run ping"],
+  "in.ping.aria": ["Host para ping", "Host to ping"],
+  "in.ping.ph": ["ej. google.com", "e.g. google.com"],
+  "empty.ping": ["Introduce un host y haz clic en Ping", "Enter a host and click Ping"],
+  "card.trace.title": ["Traceroute", "Traceroute"],
+  "btn.trace": ["Traceroute", "Traceroute"],
+  "btn.trace.aria": ["Ejecutar traceroute", "Run traceroute"],
+  "in.trace.aria": ["Host para traceroute", "Host to trace"],
+  "card.dns.title": ["Consulta DNS", "DNS lookup"],
+  "btn.dns": ["Resolver", "Resolve"],
+  "btn.dns.aria": ["Ejecutar consulta DNS", "Run DNS lookup"],
+  "in.dns.aria": ["Host para consulta DNS", "Host for DNS lookup"],
+  "card.monitor.title": ["Tráfico en vivo", "Live traffic"],
+  "card.monitor.desc": ["Conexiones activas por aplicación (muestreo cada ~1.6 s).", "Active connections per app (sampled every ~1.6 s)."],
+  "btn.mon_start": ["Iniciar monitor", "Start monitor"],
+  "btn.mon_start.aria": ["Iniciar monitor de tráfico", "Start traffic monitor"],
+  "btn.mon_stop": ["Detener", "Stop"],
+  "btn.mon_stop.aria": ["Detener monitor de tráfico", "Stop traffic monitor"],
+  "th.app": ["Aplicación", "Application"],
+  "th.pid": ["PID", "PID"],
+  "th.conns": ["Conexiones", "Connections"],
+  "th.remote": ["Destinos remotos", "Remote targets"],
+  "empty.monitor": ['El monitor está detenido. Haz clic en "Iniciar monitor" para comenzar.', 'The monitor is stopped. Click "Start monitor" to begin.'],
+  "monitor.sampling": ["Muestreando…", "Sampling…"],
+  "card.dnscache.title": ["Caché DNS", "DNS cache"],
+  "card.dnscache.desc": ["Entradas de resolución que el sistema guarda en memoria.", "Resolver entries the system keeps in memory."],
+  "btn.dnscache": ["Ver caché", "View cache"],
+  "btn.dnscache.aria": ["Ver caché DNS", "View DNS cache"],
+  "btn.dnscache_flush": ["Limpiar caché", "Clear cache"],
+  "btn.dnscache_flush.aria": ["Limpiar caché DNS", "Clear DNS cache"],
+  "empty.dnscache": ['Haz clic en "Ver caché" para inspeccionar las entradas DNS', 'Click "View cache" to inspect DNS entries'],
+  "card.browsers.title": ["Historial de navegadores", "Browser history"],
+  "btn.history_csv": ["Exportar CSV", "Export CSV"],
+  "btn.history_csv.aria": ["Exportar historial a CSV", "Export history to CSV"],
+  "in.history_filter.ph": ["Filtrar por título o URL…", "Filter by title or URL…"],
+  "in.history_filter.aria": ["Filtrar historial", "Filter history"],
+  "browsers.loading": ["Cargando navegadores…", "Loading browsers…"],
+  "card.qos.title": ["Prioridad de tráfico por aplicación", "Per-app traffic priority"],
+  "card.qos.desc": [
+    "Marca el tráfico de un programa como prioritario (o lo limita). Requiere permisos de administrador.",
+    "Mark a program's traffic as priority (or throttle it). Requires administrator permission.",
+  ],
+  "in.qos.ph": ["Nombre del proceso, ej. chrome, spotify, game", "Process name, e.g. chrome, spotify, game"],
+  "in.qos.aria": ["Nombre de proceso para prioridad QoS", "Process name for QoS priority"],
+  "btn.qos_apply": ["Aplicar prioridad", "Apply priority"],
+  "btn.qos_apply.aria": ["Aplicar prioridad QoS", "Apply QoS priority"],
+  "btn.qos_clear": ["Quitar", "Remove"],
+  "btn.qos_clear.aria": ["Quitar prioridad QoS", "Remove QoS priority"],
+  "console.title": ["Consola de registro", "Log console"],
+  "console.aria": ["Consola de registro — clic para expandir o colapsar", "Log console — click to collapse or expand"],
+  "console.filter.ph": ["Filtrar logs…", "Filter logs…"],
+  "console.filter.aria": ["Filtrar entradas de consola", "Filter console entries"],
+  "btn.copy": ["Copiar", "Copy"],
+  "btn.copy.aria": ["Copiar consola", "Copy console"],
+  "btn.clear": ["Limpiar", "Clear"],
+  "btn.clear.aria": ["Limpiar consola", "Clear console"],
+  "footer.updates": ["buscar actualizaciones", "check for updates"],
+  "footer.oss": [
+    "Código abierto (MIT) · 100 % local — no envía datos a ningún servidor",
+    "Open source (MIT) · 100% local — sends no data anywhere",
+  ],
+  "btn.download_update": ["⬇ Descargar última versión", "⬇ Download latest version"],
+  "modal.cancel": ["Cancelar", "Cancel"],
+  "modal.ok": ["Continuar", "Continue"],
+  "shortcuts.title": ["Atajos de teclado", "Keyboard shortcuts"],
+  "shortcuts.close.aria": ["Cerrar", "Close"],
+  "sc.switch": ["Cambiar de pestaña", "Switch tabs"],
+  "sc.clear": ["Limpiar consola", "Clear console"],
+  "sc.copy": ["Copiar consola", "Copy console"],
+  "sc.collapse": ["Colapsar/expandir consola", "Collapse/expand console"],
+  "sc.shortcuts": ["Atajos de teclado", "Keyboard shortcuts"],
+  "sc.close": ["Cerrar diálogo", "Close dialog"],
+  "btn.running": ["Ejecutando…", "Running…"],
+  "pwd.show": ["Mostrar", "Show"],
+  "pwd.hide": ["Ocultar", "Hide"],
+  "pwd.copied": ["¡Copiada!", "Copied!"],
+  "row.status": ["Estado", "Status"],
+  "row.error": ["Error", "Error"],
+  "row.ssid": ["SSID", "SSID"],
+  "row.password": ["Contraseña", "Password"],
+  "row.open": ["Red abierta — sin contraseña", "Open network — no password"],
+  "row.priority": ["Prioridad", "Priority"],
+  "row.cache": ["Caché", "Cache"],
+  "row.browsers": ["Navegadores", "Browsers"],
+  "row.none": ["Ninguno detectado", "None detected"],
+  "toast.done_qos": ["Prioridad QoS aplicada", "QoS priority applied"],
+  "toast.cleared_qos": ["Prioridad QoS eliminada", "QoS priority removed"],
+  "toast.dns_flushed": ["Caché DNS limpiada", "DNS cache flushed"],
+  "toast.console_copied": ["Consola copiada", "Console copied"],
+  "toast.diag_exported": ["Informe de diagnóstico exportado", "Diagnostics report exported"],
+  "toast.history_csv": ["Historial exportado a CSV", "History exported to CSV"],
+  "toast.history_deleted": ["Historial eliminado", "History deleted"],
+  "toast.mon_started": ["Monitor de tráfico iniciado", "Traffic monitor started"],
+  "toast.mon_stopped": ["Monitor de tráfico detenido", "Traffic monitor stopped"],
+  "toast.pwd_copied": ["Contraseña copiada al portapapeles", "Password copied to clipboard"],
+  "toast.net_cached": ["Información de red cargada desde caché", "Network info loaded from cache"],
+  "toast.wifi_cached": ["Datos Wi-Fi cargados desde caché", "Wi-Fi data loaded from cache"],
+  "toast.action_ok": ["Operación completada", "Operation completed"],
+  "toast.action_err": ["La operación terminó con errores. Revisa la consola.", "The operation finished with errors. Check the console."],
+  "toast.proc_done": ["Proceso terminado", "Process terminated"],
+  "toast.copy_fail": ["No se pudo copiar", "Could not copy"],
+  "toast.need_proc": ["Indica el nombre del proceso primero", "Enter a process name first"],
+  "toast.offline": ["Sin conexión — esta acción requiere internet", "Offline — this action requires internet"],
+  "toast.update_avail": ["Nueva versión disponible", "New version available"],
+  "toast.up_to_date": ["Ya tienes la última versión", "You already have the latest version"],
+  "toast.dl_ok": ["Actualización descargada correctamente", "Update downloaded successfully"],
+  "toast.dl_err": ["Error de descarga", "Download error"],
+  "btn.kill": ["Terminar", "Kill"],
+  "btn.view_history": ["Ver historial", "View history"],
+  "btn.delete": ["Borrar", "Delete"],
+  "btn.downloading": ["Descargando…", "Downloading…"],
+  "dl.status_bin": ["Descargando binario…", "Downloading binary…"],
+  "dl.status_noconn": ["Sin conexión", "Offline"],
+  "dl.done": ["¡Descargado en", "Downloaded to"],
+  "delhist.title": ["Borrar historial de", "Delete history of"],
+  "delhist.text": [
+    "Se eliminará la base de historial local de este navegador. Si está abierto, fallará: ciérralo primero. Esta acción no se puede deshacer.",
+    "This browser's local history database will be deleted. If it is open it will fail: close it first. This cannot be undone.",
+  ],
+  "card.browsers.desc": [
+    "Bases locales de Chrome, Edge, Brave, Opera, Chromium, Firefox y Safari (se leen en modo solo-lectura). El modo incógnito no deja historial.",
+    "Local Chrome, Edge, Brave, Opera, Chromium, Firefox and Safari databases (read-only). Incognito mode leaves no history.",
+  ],
+  "row.system": ["Sistema", "System"],
+  "row.no_iface": ["Sin interfaces activas detectadas", "No active interfaces detected"],
+  "row.no_wifi": ["Sin conexión Wi-Fi activa", "No active Wi-Fi connection"],
+  "row.signal": ["Señal", "Signal"],
+  "row.channel": ["Canal", "Channel"],
+  "row.security": ["Seguridad", "Security"],
+  "row.speed": ["Velocidad", "Speed"],
+  "row.received": ["Paquetes recibidos", "Packets received"],
+  "row.avg": ["Latencia media", "Average latency"],
+  "row.no_reply": ["Sin respuesta — revisa la consola para el detalle.", "No reply — check the console for details."],
+  "row.no_reply_offline": [
+    "Sin respuesta (sin conexión a internet) — revisa la consola para el detalle.",
+    "No reply (no internet connection) — check the console for details.",
+  ],
+  "row.no_conn": ["Sin conexión", "No connection"],
+  "row.test_needs_net": ["Esta prueba requiere internet. Las herramientas de reparación locales siguen disponibles.", "This test requires internet. Local repair tools remain available."],
+  "row.cache_empty": ["Vacía o no consultable en este sistema (macOS no la expone).", "Empty or not queryable on this system (macOS does not expose it)."],
+  "row.more_entries": ["entradas más", "more entries"],
+  "row.no_history": ["Sin entradas (o base bloqueada por el navegador abierto).", "No entries (or database locked by the open browser)."],
+  "row.of": ["de", "of"],
+  "row.entries": ["entradas", "entries"],
+  "banner.running": [
+    "Ejecutando operación… Se solicitarán permisos de administrador si es necesario.",
+    "Running operation… Administrator permission will be requested if needed.",
+  ],
+  "banner.done_ok": ["Operación completada con éxito.", "Operation completed successfully."],
+  "banner.done_err": ["La operación terminó con errores. Revisa la consola.", "The operation finished with errors. Check the console."],
+} as const;
+
+export type I18nKey = keyof typeof STRINGS;
+
+let current: Lang = "es";
+
+function detect(): Lang {
+  try {
+    const saved = localStorage.getItem(KEY);
+    if (saved === "es" || saved === "en") return saved;
+  } catch {
+    /* storage unavailable (tests) */
+  }
+  try {
+    if (typeof navigator !== "undefined" && navigator.language.toLowerCase().startsWith("en")) return "en";
+  } catch {
+    /* ignore */
+  }
+  return "es";
+}
+
+export function getLang(): Lang {
+  return current;
+}
+
+export function initLang(): Lang {
+  current = detect();
+  return current;
+}
+
+export function setLang(lang: Lang): Lang {
+  current = lang;
+  try {
+    localStorage.setItem(KEY, lang);
+  } catch {
+    /* storage unavailable */
+  }
+  return current;
+}
+
+export function t(key: I18nKey): string {
+  return STRINGS[key][current === "es" ? 0 : 1];
+}
+
+/** Apply current language to all static [data-i18n*] nodes. */
+export function applyI18n(): void {
+  const lang = current;
+  document.documentElement.lang = lang;
+  document.querySelectorAll<HTMLElement>("[data-i18n]").forEach((el) => {
+    const key = el.dataset.i18n as I18nKey | undefined;
+    if (key && key in STRINGS) el.textContent = STRINGS[key][lang === "es" ? 0 : 1];
+  });
+  document.querySelectorAll<HTMLElement>("[data-i18n-aria]").forEach((el) => {
+    const key = el.dataset.i18nAria as I18nKey | undefined;
+    if (key && key in STRINGS) el.setAttribute("aria-label", STRINGS[key][lang === "es" ? 0 : 1]);
+  });
+  document.querySelectorAll<HTMLElement>("[data-i18n-title]").forEach((el) => {
+    const key = el.dataset.i18nTitle as I18nKey | undefined;
+    if (key && key in STRINGS) el.setAttribute("title", STRINGS[key][lang === "es" ? 0 : 1]);
+  });
+  document.querySelectorAll<HTMLInputElement>("[data-i18n-ph]").forEach((el) => {
+    const key = el.dataset.i18nPh as I18nKey | undefined;
+    if (key && key in STRINGS) el.setAttribute("placeholder", STRINGS[key][lang === "es" ? 0 : 1]);
+  });
+  document.querySelectorAll<HTMLElement>("[data-i18n-html]").forEach((el) => {
+    const key = el.dataset.i18nHtml as I18nKey | undefined;
+    if (key && key in STRINGS) el.innerHTML = STRINGS[key][lang === "es" ? 0 : 1];
+  });
+  document.title = t("meta.title");
+  const toggle = document.getElementById("btn-lang");
+  if (toggle) {
+    toggle.textContent = t("lang.toggle");
+    toggle.setAttribute("aria-label", t("lang.toggle.aria"));
+    toggle.setAttribute("title", t("lang.toggle.aria"));
+  }
+}
+
+/** All dictionary keys (for parity tests). */
+export function allKeys(): I18nKey[] {
+  return Object.keys(STRINGS) as I18nKey[];
+}

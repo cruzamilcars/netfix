@@ -56,19 +56,18 @@
             </svg>
             <div>
               <h1 class="text-xl font-bold tracking-tight text-white">NetFix</h1>
-              <p class="text-xs text-slate-400">Diagnóstico y reinicio de conexiones de red</p>
+              <p class="text-xs text-slate-400" data-i18n="header.subtitle">Diagnóstico y reinicio de conexiones de red</p>
             </div>
           </div>
           <div class="flex items-center gap-2">
-            <button id="btn-shortcuts-help" class="rounded-full border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-slate-400 transition hover:border-slate-500 hover:text-slate-200" title="Atajos de teclado" aria-label="Ver atajos de teclado">
+            <button id="btn-lang" class="rounded-full border border-slate-700 bg-slate-900 px-2.5 py-1 text-xs font-semibold text-slate-300 transition hover:border-slate-500 hover:text-white" aria-label="Cambiar idioma a inglés">EN</button>
+            <button id="btn-shortcuts-help" class="rounded-full border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-slate-400 transition hover:border-slate-500 hover:text-slate-200" title="Atajos de teclado" aria-label="Ver atajos de teclado" data-i18n-title="shortcuts.help.title" data-i18n-aria="shortcuts.help.aria">
               <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 8h.01M10 8h.01M14 8h.01M18 8h.01M8 12h.01M12 12h.01M16 12h.01M8 16h8"/></svg>
             </button>
-            <span id="os-chip" class="rounded-full border border-slate-700 bg-slate-900 px-3 py-1 text-xs font-medium text-slate-300" role="status">
+            <span id="os-chip" class="rounded-full border border-slate-700 bg-slate-900 px-3 py-1 text-xs font-medium text-slate-300" role="status" data-i18n="os.detecting">
               Detectando sistema…
             </span>
-            <button id="btn-admin" class="hidden rounded-full border border-amber-500/40 bg-amber-500/10 px-3 py-1 text-xs font-medium text-amber-300 transition hover:bg-amber-500/20" title="Permite ver bytes por aplicación (ETW) y aplicar QoS sin repetir UAC" aria-label="Reiniciar como administrador">
-              ⚡ Reiniciar como admin
-            </button>
+            <button id="btn-admin" class="hidden rounded-full border border-amber-500/40 bg-amber-500/10 px-3 py-1 text-xs font-medium text-amber-300 transition hover:bg-amber-500/20" title="Permite ver bytes por aplicación (ETW) y aplicar QoS sin repetir UAC" aria-label="Reiniciar como administrador" data-i18n-title="admin.btn.title" data-i18n-aria="admin.btn.aria"><span data-i18n="admin.btn">⚡ Reiniciar como admin</span></button>
           </div>
         </div>
       </header>
@@ -76,23 +75,23 @@
       <div id="offline-banner" class="hidden">
         <div class="mx-auto flex max-w-5xl items-start gap-3 bg-amber-500/10 px-6 py-3 text-sm leading-snug text-amber-200">
           <span class="mt-1 h-2 w-2 shrink-0 animate-pulse rounded-full bg-amber-400" aria-hidden="true"></span>
-          <div>
+          <div data-i18n-html="offline.body.html">
             <strong>Modo sin conexión</strong> — No hay acceso a internet. Las herramientas de
             reparación <em>Renovar IP, Limpiar DNS y Reseteo Profundo</em> funcionan igualmente porque
             usan comandos locales del sistema. <em>Ping, Traceroute, NSLookup</em> y
             <em>buscar actualizaciones</em> requieren internet.
           </div>
-          <button id="btn-offline-dismiss" class="ml-auto shrink-0 rounded border border-amber-500/30 px-2 py-1 text-xs text-amber-300 hover:bg-amber-500/10" title="Ocultar hasta que cambie la conexión" aria-label="Ocultar banner offline">Ocultar</button>
+          <button id="btn-offline-dismiss" class="ml-auto shrink-0 rounded border border-amber-500/30 px-2 py-1 text-xs text-amber-300 hover:bg-amber-500/10" title="Ocultar hasta que cambie la conexión" aria-label="Ocultar banner offline" data-i18n-title="offline.hide.title" data-i18n-aria="offline.hide.aria"><span data-i18n="offline.hide">Ocultar</span></button>
         </div>
       </div>
 
-      <nav class="sticky top-0 z-40 border-b border-slate-800/80 bg-slate-950/90 backdrop-blur" role="tablist" aria-label="Navegación principal">
+      <nav class="sticky top-0 z-40 border-b border-slate-800/80 bg-slate-950/90 backdrop-blur" role="tablist" aria-label="Navegación principal" data-i18n-aria="nav.aria">
         <div class="mx-auto flex max-w-5xl gap-1 overflow-x-auto px-6 py-2">
-          <button data-tab="actions" class="tab-btn tab-active" role="tab" aria-selected="true" aria-controls="tab-actions" id="tab-btn-actions">Acciones</button>
-          <button data-tab="diag" class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-diag" id="tab-btn-diag">Diagnóstico</button>
-          <button data-tab="monitor" class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-monitor" id="tab-btn-monitor">Monitor</button>
-          <button data-tab="history" class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-history" id="tab-btn-history">Historial</button>
-          <button data-tab="qos" class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-qos" id="tab-btn-qos">Prioridad</button>
+          <button data-tab="actions" class="tab-btn tab-active" role="tab" aria-selected="true" aria-controls="tab-actions" id="tab-btn-actions" data-i18n="nav.actions">Acciones</button>
+          <button data-tab="diag" class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-diag" id="tab-btn-diag" data-i18n="nav.diag">Diagnóstico</button>
+          <button data-tab="monitor" class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-monitor" id="tab-btn-monitor" data-i18n="nav.monitor">Monitor</button>
+          <button data-tab="history" class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-history" id="tab-btn-history" data-i18n="nav.history">Historial</button>
+          <button data-tab="qos" class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-qos" id="tab-btn-qos" data-i18n="nav.qos">Prioridad</button>
         </div>
       </nav>
 
@@ -100,37 +99,37 @@
         <!-- ACCIONES -->
         <section id="tab-actions" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-actions">
           <section id="actions" class="grid grid-cols-1 gap-4 sm:grid-cols-3 stagger-in">
-            <button id="btn-renew" data-action="renew_ip" class="action-card group relative border-emerald-500/30 hover:border-emerald-400/70 hover:shadow-[0_0_30px_-8px_rgba(52,211,153,0.45)]" aria-label="Renovar dirección IP">
+            <button id="btn-renew" data-action="renew_ip" class="action-card group relative border-emerald-500/30 hover:border-emerald-400/70 hover:shadow-[0_0_30px_-8px_rgba(52,211,153,0.45)]" aria-label="Renovar dirección IP" data-i18n-aria="action.renew.aria">
               <span class="icon-box bg-emerald-500/10 text-emerald-400 group-hover:bg-emerald-500/20" aria-hidden="true">
                 <svg class="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M21 12a9 9 0 1 1-2.6-6.3" />
                   <path d="M21 3v6h-6" />
                 </svg>
               </span>
-              <span class="action-title">Renovar IP</span>
-              <span class="action-desc">Libera y solicita una nueva dirección IP</span>
+              <span class="action-title" data-i18n="action.renew.title">Renovar IP</span>
+              <span class="action-desc" data-i18n="action.renew.desc">Libera y solicita una nueva dirección IP</span>
             </button>
 
-            <button id="btn-flush" data-action="flush_dns" class="action-card group relative border-sky-500/30 hover:border-sky-400/70 hover:shadow-[0_0_30px_-8px_rgba(56,189,248,0.45)]" aria-label="Limpiar caché DNS">
+            <button id="btn-flush" data-action="flush_dns" class="action-card group relative border-sky-500/30 hover:border-sky-400/70 hover:shadow-[0_0_30px_-8px_rgba(56,189,248,0.45)]" aria-label="Limpiar caché DNS" data-i18n-aria="action.flush.aria">
               <span class="icon-box bg-sky-500/10 text-sky-400 group-hover:bg-sky-500/20" aria-hidden="true">
                 <svg class="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M3 6h13M3 12h10M3 18h7" />
                   <path d="m17 8 4 4m0-4-4 4" />
                 </svg>
               </span>
-              <span class="action-title">Limpiar DNS (Flush)</span>
-              <span class="action-desc">Vacía la caché de resolución DNS</span>
+              <span class="action-title" data-i18n="action.flush.title">Limpiar DNS (Flush)</span>
+              <span class="action-desc" data-i18n="action.flush.desc">Vacía la caché de resolución DNS</span>
             </button>
 
-            <button id="btn-deep" data-action="deep_reset" class="action-card group relative border-amber-500/30 hover:border-amber-400/70 hover:shadow-[0_0_30px_-8px_rgba(251,191,36,0.45)]" aria-label="Reseteo profundo de red">
+            <button id="btn-deep" data-action="deep_reset" class="action-card group relative border-amber-500/30 hover:border-amber-400/70 hover:shadow-[0_0_30px_-8px_rgba(251,191,36,0.45)]" aria-label="Reseteo profundo de red" data-i18n-aria="action.deep.aria">
               <span class="icon-box bg-amber-500/10 text-amber-400 group-hover:bg-amber-500/20" aria-hidden="true">
                 <svg class="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M20 11a8 8 0 1 0-2.3 5.7" />
                   <path d="M20 4v7h-7" />
                 </svg>
               </span>
-              <span class="action-title">Reseteo Profundo de Red</span>
-              <span class="action-desc">Restablece la pila de red por completo</span>
+              <span class="action-title" data-i18n="action.deep.title">Reseteo Profundo de Red</span>
+              <span class="action-desc" data-i18n="action.deep.desc">Restablece la pila de red por completo</span>
             </button>
           </section>
 
@@ -140,62 +139,62 @@
         <!-- DIAGNOSTICO -->
         <section id="tab-diag" class="tab-panel hidden" role="tabpanel" aria-labelledby="tab-btn-diag">
           <div class="mb-3 flex justify-end">
-            <button id="btn-export-diag" class="btn-secondary" disabled aria-label="Exportar informe de diagnóstico">Exportar informe (.txt)</button>
+            <button id="btn-export-diag" class="btn-secondary" disabled aria-label="Exportar informe de diagnóstico" data-i18n-aria="btn.export_diag.aria"><span data-i18n="btn.export_diag">Exportar informe (.txt)</span></button>
           </div>
           <div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
             <div class="card">
-              <h2 class="card-title">Estado de la red</h2>
-              <p class="card-desc">Interfaces activas, IP, puerta de enlace y DNS.</p>
-              <button id="btn-netinfo" class="btn-primary" aria-label="Obtener información de red">Obtener información</button>
+              <h2 class="card-title" data-i18n="card.netinfo.title">Estado de la red</h2>
+              <p class="card-desc" data-i18n="card.netinfo.desc">Interfaces activas, IP, puerta de enlace y DNS.</p>
+              <button id="btn-netinfo" class="btn-primary" aria-label="Obtener información de red" data-i18n-aria="btn.netinfo.aria"><span data-i18n="btn.netinfo">Obtener información</span></button>
               <div id="netinfo-out" class="mt-3 space-y-2">
-                <div class="empty-state"><span class="empty-state-icon" aria-hidden="true">🌐</span><p class="empty-state-text">Haz clic en "Obtener información" para ver el estado de la red</p></div>
+                <div class="empty-state"><span class="empty-state-icon" aria-hidden="true">🌐</span><p class="empty-state-text" data-i18n="empty.netinfo">Haz clic en "Obtener información" para ver el estado de la red</p></div>
               </div>
             </div>
 
             <div class="card">
-              <h2 class="card-title">Wi-Fi</h2>
-              <p class="card-desc">SSID, señal, canal, banda y velocidades del enlace activo.</p>
-              <button id="btn-wifi" class="btn-primary" aria-label="Ver estado Wi-Fi">Estado Wi-Fi</button>
+              <h2 class="card-title" data-i18n="card.wifi.title">Wi-Fi</h2>
+              <p class="card-desc" data-i18n="card.wifi.desc">SSID, señal, canal, banda y velocidades del enlace activo.</p>
+              <button id="btn-wifi" class="btn-primary" aria-label="Ver estado Wi-Fi" data-i18n-aria="btn.wifi.aria"><span data-i18n="btn.wifi">Estado Wi-Fi</span></button>
               <div id="wifi-out" class="mt-3 space-y-2">
-                <div class="empty-state"><span class="empty-state-icon" aria-hidden="true">📶</span><p class="empty-state-text">Haz clic en "Estado Wi-Fi" para ver los datos de la red inalámbrica</p></div>
+                <div class="empty-state"><span class="empty-state-icon" aria-hidden="true">📶</span><p class="empty-state-text" data-i18n="empty.wifi">Haz clic en "Estado Wi-Fi" para ver los datos de la red inalámbrica</p></div>
               </div>
               <div class="mt-4 border-t border-slate-800 pt-3">
                 <div class="flex items-center gap-2">
-                  <button id="btn-wifi-pwd" class="btn-secondary" aria-label="Mostrar contraseña Wi-Fi">Mostrar contraseña</button>
-                  <span class="text-[11px] leading-tight text-slate-500">Requiere admin en Windows; llavero en macOS; nmcli en Linux</span>
+                  <button id="btn-wifi-pwd" class="btn-secondary" aria-label="Mostrar contraseña Wi-Fi" data-i18n-aria="btn.wifi_pwd.aria"><span data-i18n="btn.wifi_pwd">Mostrar contraseña</span></button>
+                  <span class="text-[11px] leading-tight text-slate-500" data-i18n="wifi.pwd.hint">Requiere admin en Windows; llavero en macOS; nmcli en Linux</span>
                 </div>
                 <div id="wifi-password-out" class="mt-3"></div>
-                <p class="mt-2 text-[11px] text-slate-500">La contraseña es sensible. No la compartas y se oculta por defecto.</p>
+                <p class="mt-2 text-[11px] text-slate-500" data-i18n="wifi.pwd.warn">La contraseña es sensible. No la compartas y se oculta por defecto.</p>
               </div>
             </div>
 
             <div class="card">
-              <h2 class="card-title">Ping</h2>
-              <p class="card-desc">Comprueba la latencia hacia un host (4 paquetes). <span class="offline-hint text-amber-300">Requiere internet si el host es externo.</span></p>
+              <h2 class="card-title" data-i18n="card.ping.title">Ping</h2>
+              <p class="card-desc" data-i18n-html="card.ping.desc.html">Comprueba la latencia hacia un host (4 paquetes). <span class="offline-hint text-amber-300">Requiere internet si el host es externo.</span></p>
               <div class="flex gap-2">
-                <input id="in-ping-host" class="input flex-1" placeholder="ej. google.com" value="google.com" aria-label="Host para ping" />
-                <button id="btn-ping" class="btn-primary" data-requires-net="true" aria-label="Ejecutar ping">Ping</button>
+                <input id="in-ping-host" class="input flex-1" placeholder="ej. google.com" value="google.com" aria-label="Host para ping" data-i18n-ph="in.ping.ph" data-i18n-aria="in.ping.aria" />
+                <button id="btn-ping" class="btn-primary" data-requires-net="true" aria-label="Ejecutar ping" data-i18n-aria="btn.ping.aria"><span data-i18n="btn.ping">Ping</span></button>
               </div>
               <div id="ping-out" class="mt-3">
-                <div class="empty-state py-4"><p class="empty-state-text text-xs">Introduce un host y haz clic en Ping</p></div>
+                <div class="empty-state py-4"><p class="empty-state-text text-xs" data-i18n="empty.ping">Introduce un host y haz clic en Ping</p></div>
               </div>
             </div>
 
             <div class="card">
-              <h2 class="card-title">Traceroute</h2>
-              <p class="card-desc">Ruta de paquetes hacia el host (hasta 20 saltos, salida en consola). <span class="offline-hint text-amber-300">Requiere internet.</span></p>
+              <h2 class="card-title" data-i18n="card.trace.title">Traceroute</h2>
+              <p class="card-desc" data-i18n-html="card.trace.desc.html">Ruta de paquetes hacia el host (hasta 20 saltos, salida en consola). <span class="offline-hint text-amber-300">Requiere internet.</span></p>
               <div class="flex gap-2">
-                <input id="in-trace-host" class="input flex-1" placeholder="ej. google.com" value="google.com" aria-label="Host para traceroute" />
-                <button id="btn-trace" class="btn-primary" data-requires-net="true" aria-label="Ejecutar traceroute">Traceroute</button>
+                <input id="in-trace-host" class="input flex-1" placeholder="ej. google.com" value="google.com" aria-label="Host para traceroute" data-i18n-ph="in.ping.ph" data-i18n-aria="in.trace.aria" />
+                <button id="btn-trace" class="btn-primary" data-requires-net="true" aria-label="Ejecutar traceroute" data-i18n-aria="btn.trace.aria"><span data-i18n="btn.trace">Traceroute</span></button>
               </div>
             </div>
 
             <div class="card">
-              <h2 class="card-title">Consulta DNS</h2>
-              <p class="card-desc">Resuelve un nombre de dominio (nslookup). <span class="offline-hint text-amber-300">Requiere internet si el dominio es externo.</span></p>
+              <h2 class="card-title" data-i18n="card.dns.title">Consulta DNS</h2>
+              <p class="card-desc" data-i18n-html="card.dns.desc.html">Resuelve un nombre de dominio (nslookup). <span class="offline-hint text-amber-300">Requiere internet si el dominio es externo.</span></p>
               <div class="flex gap-2">
-                <input id="in-nslookup-host" class="input flex-1" placeholder="ej. google.com" value="google.com" aria-label="Host para consulta DNS" />
-                <button id="btn-nslookup" class="btn-primary" data-requires-net="true" aria-label="Ejecutar consulta DNS">Resolver</button>
+                <input id="in-nslookup-host" class="input flex-1" placeholder="ej. google.com" value="google.com" aria-label="Host para consulta DNS" data-i18n-ph="in.ping.ph" data-i18n-aria="in.dns.aria" />
+                <button id="btn-nslookup" class="btn-primary" data-requires-net="true" aria-label="Ejecutar consulta DNS" data-i18n-aria="btn.dns.aria"><span data-i18n="btn.dns">Resolver</span></button>
               </div>
             </div>
           </div>
@@ -206,12 +205,12 @@
           <div class="card">
             <div class="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h2 class="card-title">Tráfico en vivo</h2>
-                <p class="card-desc">Conexiones activas por aplicación (muestreo cada ~1.6 s).</p>
+                <h2 class="card-title" data-i18n="card.monitor.title">Tráfico en vivo</h2>
+                <p class="card-desc" data-i18n="card.monitor.desc">Conexiones activas por aplicación (muestreo cada ~1.6 s).</p>
               </div>
               <div class="flex gap-2">
-                <button id="btn-mon-start" class="btn-primary" aria-label="Iniciar monitor de tráfico">Iniciar monitor</button>
-                <button id="btn-mon-stop" class="btn-secondary" disabled aria-label="Detener monitor de tráfico">Detener</button>
+                <button id="btn-mon-start" class="btn-primary" aria-label="Iniciar monitor de tráfico" data-i18n-aria="btn.mon_start.aria"><span data-i18n="btn.mon_start">Iniciar monitor</span></button>
+                <button id="btn-mon-stop" class="btn-secondary" disabled aria-label="Detener monitor de tráfico" data-i18n-aria="btn.mon_stop.aria"><span data-i18n="btn.mon_stop">Detener</span></button>
               </div>
             </div>
             <div id="mon-totals" class="mt-3 flex flex-wrap gap-3 text-sm"></div>
@@ -219,10 +218,10 @@
               <table class="w-full text-left text-sm" role="grid">
                 <thead class="bg-slate-900/70 text-xs uppercase tracking-wider text-slate-400">
                   <tr id="mon-head-row">
-                    <th data-sort="name" class="th-sort px-3 py-2" scope="col">Aplicación</th>
-                    <th data-sort="pid" class="th-sort px-3 py-2" scope="col">PID</th>
-                    <th data-sort="connections" class="th-sort px-3 py-2" scope="col">Conexiones</th>
-                    <th class="px-3 py-2" scope="col">Destinos remotos</th>
+                    <th data-sort="name" class="th-sort px-3 py-2" scope="col" data-i18n="th.app">Aplicación</th>
+                    <th data-sort="pid" class="th-sort px-3 py-2" scope="col" data-i18n="th.pid">PID</th>
+                    <th data-sort="connections" class="th-sort px-3 py-2" scope="col" data-i18n="th.conns">Conexiones</th>
+                    <th class="px-3 py-2" scope="col" data-i18n="th.remote">Destinos remotos</th>
                     <th data-sort="rx" class="th-sort px-3 py-2 text-right" scope="col">↓ Rx</th>
                     <th data-sort="tx" class="th-sort px-3 py-2 text-right" scope="col">↑ Tx</th>
                     <th class="px-3 py-2" scope="col"></th>
@@ -230,12 +229,12 @@
                 </thead>
                 <tbody id="mon-body" class="divide-y divide-slate-800/70">
                   <tr><td colspan="7" class="px-3 py-6 text-center text-slate-500">
-                    <div class="empty-state"><span class="empty-state-icon" aria-hidden="true">📊</span><p class="empty-state-text">El monitor está detenido. Haz clic en "Iniciar monitor" para comenzar.</p></div>
+                    <div class="empty-state"><span class="empty-state-icon" aria-hidden="true">📊</span><p class="empty-state-text" data-i18n="empty.monitor">El monitor está detenido. Haz clic en "Iniciar monitor" para comenzar.</p></div>
                   </td></tr>
                 </tbody>
               </table>
             </div>
-            <p class="mt-2 text-xs text-slate-500">En Windows/Linux la tabla muestra conexiones activas; los totales de Rx/Tx son acumulados de la interfaz. En macOS se muestran bytes por proceso vía nettop.</p>
+            <p class="mt-2 text-xs text-slate-500" data-i18n-html="monitor.note.html">En Windows/Linux la tabla muestra conexiones activas; los totales de Rx/Tx son acumulados de la interfaz. En macOS se muestran bytes por proceso vía nettop.</p>
           </div>
         </section>
 
@@ -243,26 +242,26 @@
         <section id="tab-history" class="tab-panel hidden" role="tabpanel" aria-labelledby="tab-btn-history">
           <div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
             <div class="card">
-              <h2 class="card-title">Caché DNS</h2>
-              <p class="card-desc">Entradas de resolución que el sistema guarda en memoria.</p>
+              <h2 class="card-title" data-i18n="card.dnscache.title">Caché DNS</h2>
+              <p class="card-desc" data-i18n="card.dnscache.desc">Entradas de resolución que el sistema guarda en memoria.</p>
               <div class="flex gap-2">
-                <button id="btn-dnscache" class="btn-primary" aria-label="Ver caché DNS">Ver caché</button>
-                <button id="btn-dnscache-flush" class="btn-secondary" aria-label="Limpiar caché DNS">Limpiar caché</button>
+                <button id="btn-dnscache" class="btn-primary" aria-label="Ver caché DNS" data-i18n-aria="btn.dnscache.aria"><span data-i18n="btn.dnscache">Ver caché</span></button>
+                <button id="btn-dnscache-flush" class="btn-secondary" aria-label="Limpiar caché DNS" data-i18n-aria="btn.dnscache_flush.aria"><span data-i18n="btn.dnscache_flush">Limpiar caché</span></button>
               </div>
               <div id="dnscache-out" class="mt-3 max-h-56 space-y-1 overflow-y-auto">
-                <div class="empty-state py-4"><p class="empty-state-text text-xs">Haz clic en "Ver caché" para inspectar las entradas DNS</p></div>
+                <div class="empty-state py-4"><p class="empty-state-text text-xs" data-i18n="empty.dnscache">Haz clic en "Ver caché" para inspeccionar las entradas DNS</p></div>
               </div>
             </div>
 
             <div class="card">
-              <h2 class="card-title">Historial de navegadores</h2>
+              <h2 class="card-title" data-i18n="card.browsers.title">Historial de navegadores</h2>
               <p class="card-desc">Bases locales de Chrome, Edge, Brave, Opera, Chromium, Firefox y Safari (se leen en modo solo-lectura). El modo incógnito no deja historial.</p>
               <div id="browsers-out" class="mt-3 space-y-2">
-                <div class="empty-state py-4"><span class="empty-state-icon" aria-hidden="true">🌐</span><p class="empty-state-text text-xs">Cargando navegadores…</p></div>
+                <div class="empty-state py-4"><span class="empty-state-icon" aria-hidden="true">🌐</span><p class="empty-state-text text-xs" data-i18n="browsers.loading">Cargando navegadores…</p></div>
               </div>
               <div class="mt-3 flex items-center justify-between gap-2">
-                <input id="in-history-filter" class="input flex-1" placeholder="Filtrar por título o URL…" disabled aria-label="Filtrar historial" />
-                <button id="btn-history-csv" class="btn-secondary" disabled aria-label="Exportar historial a CSV">Exportar CSV</button>
+                <input id="in-history-filter" class="input flex-1" placeholder="Filtrar por título o URL…" disabled aria-label="Filtrar historial" data-i18n-ph="in.history_filter.ph" data-i18n-aria="in.history_filter.aria" />
+                <button id="btn-history-csv" class="btn-secondary" disabled aria-label="Exportar historial a CSV" data-i18n-aria="btn.history_csv.aria"><span data-i18n="btn.history_csv">Exportar CSV</span></button>
               </div>
               <div id="history-out" class="mt-3 max-h-64 space-y-1 overflow-y-auto"></div>
             </div>
@@ -272,17 +271,17 @@
         <!-- PRIORIDAD (QoS) -->
         <section id="tab-qos" class="tab-panel hidden" role="tabpanel" aria-labelledby="tab-btn-qos">
           <div class="card max-w-2xl">
-            <h2 class="card-title">Prioridad de tráfico por aplicación</h2>
-            <p class="card-desc">Marca el tráfico de un programa como prioritario (o lo limita). Requiere permisos de administrador.</p>
+            <h2 class="card-title" data-i18n="card.qos.title">Prioridad de tráfico por aplicación</h2>
+            <p class="card-desc" data-i18n="card.qos.desc">Marca el tráfico de un programa como prioritario (o lo limita). Requiere permisos de administrador.</p>
             <div class="flex gap-2">
-              <input id="in-qos-proc" class="input flex-1" placeholder="Nombre del proceso, ej. chrome, spotify, game" aria-label="Nombre de proceso para prioridad QoS" />
-              <button id="btn-qos-apply" class="btn-primary" aria-label="Aplicar prioridad QoS">Aplicar prioridad</button>
-              <button id="btn-qos-clear" class="btn-secondary" aria-label="Quitar prioridad QoS">Quitar</button>
+              <input id="in-qos-proc" class="input flex-1" placeholder="Nombre del proceso, ej. chrome, spotify, game" aria-label="Nombre de proceso para prioridad QoS" data-i18n-ph="in.qos.ph" data-i18n-aria="in.qos.aria" />
+              <button id="btn-qos-apply" class="btn-primary" aria-label="Aplicar prioridad QoS" data-i18n-aria="btn.qos_apply.aria"><span data-i18n="btn.qos_apply">Aplicar prioridad</span></button>
+              <button id="btn-qos-clear" class="btn-secondary" aria-label="Quitar prioridad QoS" data-i18n-aria="btn.qos_clear.aria"><span data-i18n="btn.qos_clear">Quitar</span></button>
             </div>
             <div id="qos-out" class="mt-3 rounded-lg border border-slate-800 bg-slate-900/60 p-3 text-xs leading-relaxed text-slate-400">
-              <p><strong class="text-slate-300">Windows:</strong> crea una política DSCP 46 (EF) por ejecutable en el registro + <code>gpupdate /force</code>. El router debe respetar el marcado.</p>
-              <p class="mt-1"><strong class="text-slate-300">Linux:</strong> qdisc HTB con clases alta/baja + cgroup (experimental).</p>
-              <p class="mt-1"><strong class="text-slate-300">macOS:</strong> no soportado de forma nativa (el botón devolverá un error informativo).</p>
+              <p data-i18n-html="qos.win.html"><strong class="text-slate-300">Windows:</strong> crea una política DSCP 46 (EF) por ejecutable en el registro + <code>gpupdate /force</code>. El router debe respetar el marcado.</p>
+              <p class="mt-1" data-i18n-html="qos.linux.html"><strong class="text-slate-300">Linux:</strong> qdisc HTB con clases alta/baja + cgroup (experimental).</p>
+              <p class="mt-1" data-i18n-html="qos.macos.html"><strong class="text-slate-300">macOS:</strong> no soportado de forma nativa (el botón devolverá un error informativo).</p>
             </div>
           </div>
         </section>
@@ -291,20 +290,16 @@
       <!-- Consola colapsable -->
       <section class="mx-auto w-full max-w-5xl px-6 pb-4">
         <div id="console-wrapper" class="console-wrapper">
-          <div id="console-header" class="console-header" role="button" tabindex="0" aria-expanded="true" aria-controls="console-body" aria-label="Consola de registro — clic para expandir o colapsar">
+          <div id="console-header" class="console-header" role="button" tabindex="0" aria-expanded="true" aria-controls="console-body" aria-label="Consola de registro — clic para expandir o colapsar" data-i18n-aria="console.aria">
             <div class="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
               <span class="h-2 w-2 rounded-full bg-emerald-400" aria-hidden="true"></span>
-              Consola de registro
+              <span data-i18n="console.title">Consola de registro</span>
               <span id="console-count" class="ml-1 rounded-full bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-500">0</span>
             </div>
             <div class="flex items-center gap-2">
-              <input id="console-filter" class="rounded border border-slate-700 bg-slate-800 px-2 py-1 text-xs text-slate-300 outline-none transition placeholder:text-slate-500 focus:border-cyan-400/60 w-36" placeholder="Filtrar logs…" aria-label="Filtrar entradas de consola" />
-              <button id="btn-copy-log" class="rounded-md border border-slate-700 px-2 py-1 text-xs text-slate-400 transition hover:border-slate-500 hover:text-slate-200" title="Copiar consola (Ctrl+Shift+C)" aria-label="Copiar consola">
-                Copiar
-              </button>
-              <button id="btn-clear" class="rounded-md border border-slate-700 px-2 py-1 text-xs text-slate-400 transition hover:border-slate-500 hover:text-slate-200" title="Limpiar consola (Ctrl+L)" aria-label="Limpiar consola">
-                Limpiar
-              </button>
+              <input id="console-filter" class="rounded border border-slate-700 bg-slate-800 px-2 py-1 text-xs text-slate-300 outline-none transition placeholder:text-slate-500 focus:border-cyan-400/60 w-36" placeholder="Filtrar logs…" aria-label="Filtrar entradas de consola" data-i18n-ph="console.filter.ph" data-i18n-aria="console.filter.aria" />
+              <button id="btn-copy-log" class="rounded-md border border-slate-700 px-2 py-1 text-xs text-slate-400 transition hover:border-slate-500 hover:text-slate-200" title="Copiar consola (Ctrl+Shift+C)" aria-label="Copiar consola" data-i18n-title="btn.copy.title" data-i18n-aria="btn.copy.aria"><span data-i18n="btn.copy">Copiar</span></button>
+              <button id="btn-clear" class="rounded-md border border-slate-700 px-2 py-1 text-xs text-slate-400 transition hover:border-slate-500 hover:text-slate-200" title="Limpiar consola (Ctrl+L)" aria-label="Limpiar consola" data-i18n-title="btn.clear.title" data-i18n-aria="btn.clear.aria"><span data-i18n="btn.clear">Limpiar</span></button>
               <svg class="console-collapse-icon h-4 w-4 text-slate-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <polyline points="6 9 12 15 18 9"></polyline>
               </svg>
@@ -316,10 +311,10 @@
 
       <footer class="border-t border-slate-800/80 px-6 py-3 text-center text-xs text-slate-500">
         <span id="footer-version">NetFix</span> ·
-        <button id="btn-check-updates" class="underline decoration-dotted underline-offset-2 transition hover:text-slate-300">buscar actualizaciones</button>
-        · Código abierto (MIT) · 100 % local — no envía datos a ningún servidor
+        <button id="btn-check-updates" class="underline decoration-dotted underline-offset-2 transition hover:text-slate-300" data-i18n="footer.updates">buscar actualizaciones</button>
+        · <span data-i18n="footer.oss">Código abierto (MIT) · 100 % local — no envía datos a ningún servidor</span>
         <span id="download-update-area" class="hidden ml-2">
-          <button id="btn-download-update" class="text-emerald-400 underline decoration-dotted underline-offset-2 transition hover:text-emerald-300">⬇ Descargar última versión</button>
+          <button id="btn-download-update" class="text-emerald-400 underline decoration-dotted underline-offset-2 transition hover:text-emerald-300" data-i18n="btn.download_update">⬇ Descargar última versión</button>
           <span id="download-update-status" class="ml-2 text-slate-400"></span>
         </span>
       </footer>
@@ -331,28 +326,28 @@
         <h2 id="modal-title" class="text-lg font-semibold text-white"></h2>
         <p id="modal-text" class="mt-2 text-sm text-slate-300"></p>
         <div class="mt-6 flex justify-end gap-3">
-          <button id="modal-cancel" class="rounded-lg border border-slate-700 px-4 py-2 text-sm text-slate-300 transition hover:bg-slate-800">Cancelar</button>
-          <button id="modal-ok" class="rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-950 transition hover:bg-emerald-400">Continuar</button>
+          <button id="modal-cancel" class="rounded-lg border border-slate-700 px-4 py-2 text-sm text-slate-300 transition hover:bg-slate-800" data-i18n="modal.cancel">Cancelar</button>
+          <button id="modal-ok" class="rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-950 transition hover:bg-emerald-400" data-i18n="modal.ok">Continuar</button>
         </div>
       </div>
     </div>
 
     <!-- Shortcuts overlay -->
-    <div id="shortcuts-overlay" class="shortcuts-overlay" role="dialog" aria-modal="true" aria-label="Atajos de teclado">
+    <div id="shortcuts-overlay" class="shortcuts-overlay" role="dialog" aria-modal="true" aria-label="Atajos de teclado" data-i18n-aria="shortcuts.title">
       <div class="shortcuts-card">
         <div class="flex items-center justify-between">
-          <h2 class="text-lg font-semibold text-white">Atajos de teclado</h2>
-          <button id="btn-shortcuts-close" class="rounded p-1 text-slate-400 transition hover:text-white" aria-label="Cerrar">
+          <h2 class="text-lg font-semibold text-white" data-i18n="shortcuts.title">Atajos de teclado</h2>
+          <button id="btn-shortcuts-close" class="rounded p-1 text-slate-400 transition hover:text-white" aria-label="Cerrar" data-i18n-aria="shortcuts.close.aria">
             <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg>
           </button>
         </div>
         <div class="mt-4 space-y-1">
-          <div class="shortcut-row"><span>Cambiar de pestaña</span><span class="shortcut-key"><kbd>Ctrl</kbd><span class="text-slate-500">+</span><kbd>1</kbd>–<kbd>5</kbd></span></div>
-          <div class="shortcut-row"><span>Limpiar consola</span><span class="shortcut-key"><kbd>Ctrl</kbd><span class="text-slate-500">+</span><kbd>L</kbd></span></div>
-          <div class="shortcut-row"><span>Copiar consola</span><span class="shortcut-key"><kbd>Ctrl</kbd><span class="text-slate-500">+</span><kbd>Shift</kbd><span class="text-slate-500">+</span><kbd>C</kbd></span></div>
-          <div class="shortcut-row"><span>Colapsar/expandir consola</span><span class="shortcut-key"><kbd>Ctrl</kbd><span class="text-slate-500">+</span><kbd>`</kbd></span></div>
-          <div class="shortcut-row"><span>Atajos de teclado</span><span class="shortcut-key"><kbd>F1</kbd></span></div>
-          <div class="shortcut-row"><span>Cerrar diálogo</span><span class="shortcut-key"><kbd>Esc</kbd></span></div>
+          <div class="shortcut-row"><span data-i18n="sc.switch">Cambiar de pestaña</span><span class="shortcut-key"><kbd>Ctrl</kbd><span class="text-slate-500">+</span><kbd>1</kbd>–<kbd>5</kbd></span></div>
+          <div class="shortcut-row"><span data-i18n="sc.clear">Limpiar consola</span><span class="shortcut-key"><kbd>Ctrl</kbd><span class="text-slate-500">+</span><kbd>L</kbd></span></div>
+          <div class="shortcut-row"><span data-i18n="sc.copy">Copiar consola</span><span class="shortcut-key"><kbd>Ctrl</kbd><span class="text-slate-500">+</span><kbd>Shift</kbd><span class="text-slate-500">+</span><kbd>C</kbd></span></div>
+          <div class="shortcut-row"><span data-i18n="sc.collapse">Colapsar/expandir consola</span><span class="shortcut-key"><kbd>Ctrl</kbd><span class="text-slate-500">+</span><kbd>`</kbd></span></div>
+          <div class="shortcut-row"><span data-i18n="sc.shortcuts">Atajos de teclado</span><span class="shortcut-key"><kbd>F1</kbd></span></div>
+          <div class="shortcut-row"><span data-i18n="sc.close">Cerrar diálogo</span><span class="shortcut-key"><kbd>Esc</kbd></span></div>
         </div>
       </div>
     </div>

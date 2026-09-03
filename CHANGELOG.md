@@ -2,6 +2,21 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
+## [0.8.0] — 2026-09-03
+
+### Añadido
+- **Idioma ES/EN** (`src/i18n.ts`, `index.html`, `src/main.ts`): toggle EN/ES en el header con persistencia (`localStorage netfix_lang`) y detección inicial por `navigator.language`. Cubre toda la UI estática (vía `data-i18n`/`data-i18n-aria`/`data-i18n-title`/`data-i18n-ph`/`data-i18n-html`), diálogos de confirmación, labels de tarjetas, toasts y timestamps relativos ("ahora"/"now"). Alcance v1: los logs de consola y mensajes del backend Rust siguen en español.
+- **Vitest frontend** (`npm test`): 24 tests en `src/utils/*.test.ts` + `src/i18n.test.ts` (paridad de claves ES/EN incluida).
+- **Tests QoS** (`src-tauri/src/qos.rs`): 3 tests nuevos para `validate_proc_name` (nombres válidos, vacíos, inyección). Total Rust: 19.
+
+### Cambiado
+- **Split de `main.ts` (fase 1)**: tipos a `src/types.ts`; `debounce`/caché TTL/dedup a `src/utils/async.ts`; `fmtBytes`/`fmtSpeed`/`csvEscape`/`relativeTime` a `src/utils/format.ts`; `isLocalHost` a `src/utils/net.ts`. Sin cambios de comportamiento; `main.ts` conserva wrappers con la misma firma.
+- **QoS Linux**: el mensaje de éxito ahora advierte el límite en cgroup v2 (Ubuntu 22.04+/Fedora: solo qdisc base, sin clasificación por proceso). Alternativa evaluada para v2: match por cgroupv2 en nftables + fwmark — documentada como trabajo futuro, no implementada (requiere nftables + gestión de cgroups por app).
+- **README**: badge y texto de tests actualizados (19 Rust + 24 Vitest).
+
+### Corregido
+- **`setBtnBusy` dejaba botones en "Ejecutando…"**: restauraba `dataset.idle` que nunca se guardaba. Ahora guarda el label previo (respetando el span `data-i18n`) y lo restaura al terminar. También respeta el idioma activo.
+
 ## [0.7.0] — 2026-09-01
 
 ### Mejorado

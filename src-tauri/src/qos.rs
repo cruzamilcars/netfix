@@ -231,7 +231,7 @@ pub fn apply_priority(app: AppHandle, process_name: String) -> Result<QosResult,
             Ok(QosResult {
                 os: "Linux".into(),
                 message: "QoS aplicado con HTB (clase alta 1:10 / baja 1:30), ajustado a la velocidad real del enlace.\n\
-                          Experimental: verifica con 'tc -s qdisc show' que el filtro coincida con el tráfico de la app."
+                          Experimental: en cgroup v1 clasifica por proceso (net_cls); en cgroup v2 (Ubuntu 22.04+/Fedora por defecto) solo se aplica el qdisc base sin clasificación por proceso. Verifica con 'tc -s qdisc show'."
                     .into(),
                 needs_restart: false,
             })
@@ -312,5 +312,33 @@ pub fn clear_priority(app: AppHandle, process_name: String) -> Result<QosResult,
         }
         RunningOs::Macos => Err("macOS no tiene política QoS por aplicación que eliminar.".into()),
         RunningOs::Other => Err("Sistema operativo no soportado".into()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::validate_proc_name;
+
+    #[test]
+    fn accepts_plain_names() {
+        assert_eq!(validate_proc_name("chrome").unwrap(), "chrome");
+        assert_eq!(validate_proc_name("  spotify  ").unwrap(), "spotify");
+        assert_eq!(validate_proc_name("my-game_v2.0").unwrap(), "my-game_v2.0");
+    }
+
+    #[test]
+    fn rejects_empty() {
+        assert!(validate_proc_name("").is_err());
+        assert!(validate_proc_name("   ").is_err());
+    }
+
+    #[test]
+    fn rejects_injection() {
+        assert!(validate_proc_name("game; rm -rf /").is_err());
+        assert!(validate_proc_name("a\"b").is_err());
+        assert!(validate_proc_name("a'b").is_err());
+        assert!(validate_proc_name("a b").is_err());
+        assert!(validate_proc_name("áé").is_err());
+        assert!(validate_proc_name(&"a".repeat(65)).is_err());
     }
 }

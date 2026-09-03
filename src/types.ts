@@ -1,0 +1,21 @@
+/** Shared domain types (Tauri commands + UI state). No DOM, no imports. */
+
+export type Action = "renew_ip" | "flush_dns" | "deep_reset";
+export type LogLevel = "info" | "cmd" | "out" | "success" | "error" | "warn";
+export type TabId = "actions" | "diag" | "monitor" | "history" | "qos";
+
+export interface Summary { action: string; ok: boolean; steps_ok: number; steps_failed: number; elapsed_ms: number; }
+export interface LogEvent { level: LogLevel; message: string; }
+export interface OsInfo { name: string; detail: string; }
+export interface NetInterface { name: string; mac: string | null; ipv4: string[]; gateway: string[]; dns: string[]; }
+export interface NetworkInfo { os: string; interfaces: NetInterface[]; }
+export interface WifiInfo { connected: boolean; ssid: string | null; bssid: string | null; signal_percent: number | null; signal_dbm: number | null; channel: string | null; band: string | null; radio_type: string | null; auth: string | null; tx_rate_mbps: number | null; rx_rate_mbps: number | null; }
+export interface WifiPassword { ssid: string; password: string | null; }
+export interface PingResult { output: string; packets_received: number | null; avg_ms: number | null; }
+export interface AppTraffic { pid: number; name: string; connections: number; remote: string; rx: number; tx: number; }
+export interface TrafficSnapshot { apps: AppTraffic[]; total_rx: number; total_tx: number; timestamp_ms: number; }
+export interface DnsEntry { name: string; record_type: string; value: string; }
+export interface BrowserInfo { id: string; label: string; path: string; }
+export interface BrowserEntry { name: string; url: string; title: string; last_visit: string | null; }
+export interface QosResult { os: string; message: string; needs_restart: boolean; }
+export interface UpdateInfo { current: string; latest: string; update_available: boolean; url: string; }

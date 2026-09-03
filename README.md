@@ -11,7 +11,7 @@ Renew your IP, flush DNS, deep-reset Winsock, watch per-app traffic live, inspec
 [![License](https://img.shields.io/badge/license-MIT-green?style=flat-square)](LICENSE)
 [![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-blue?style=flat-square)](#platform-support)
 [![Rust](https://img.shields.io/badge/built%20with-Rust%20%2B%20Tauri%202-orange?style=flat-square)](https://tauri.app)
-[![Tests](https://img.shields.io/badge/tests-16%20passing-brightgreen?style=flat-square)](src-tauri/src/diag.rs)
+[![Tests](https://img.shields.io/badge/tests-19%20rust%20%2B%2024%20vitest-brightgreen?style=flat-square)](src-tauri/src/diag.rs)
 
 ![NetFix demo — network diagnostics, live traffic monitor, history and QoS](docs/demo.gif)
 
@@ -66,7 +66,8 @@ Plus: exportable diagnostics report (`.txt`), copyable console (`Ctrl+Shift+C`),
 - **Rust backend** (Tauri 2) — no Electron, no bundled browser, ~6 MB binary
 - **Zero runtime dependencies for users** — everything calls native OS tools (`ipconfig`, `netsh`, `nmcli`, `nettop`, `ss`, `tc`) or reads local SQLite with `rusqlite`
 - **Per-OS elevation** done right: UAC via temp script (Windows), `osascript` with admin privileges (macOS), `pkexec` with absolute paths (Linux)
-- **16 unit tests** covering language-independent ping parsing (works on Windows in any locale), host validation (anti flag-injection), WebKit/Firefox/Safari epoch conversions, Wi-Fi parsing (netsh/airport/iw) and version comparison
+- **19 Rust unit tests** covering language-independent ping parsing (works on Windows in any locale), host validation (anti flag-injection), WebKit/Firefox/Safari epoch conversions, Wi-Fi parsing (netsh/airport/iw), QoS process-name validation and version comparison — plus **24 Vitest frontend tests** (format/net/async utils, ES/EN dictionary parity)
+- **ES/EN language toggle** in the header (persisted, auto-detected from the browser locale); console log stream stays in Spanish for now
 - Frontend: TypeScript + Tailwind CSS 4 + Vite. Events stream traceroute lines and monitor snapshots to the UI in real time
 
 ```text
@@ -102,7 +103,8 @@ npm run tauri build    # produce installers + portable binary
 Run the test suite:
 
 ```bash
-cd src-tauri && cargo test
+npm test                    # 24 Vitest frontend tests
+cd src-tauri && cargo test  # 19 Rust unit tests
 ```
 
 ## Privacy & security
