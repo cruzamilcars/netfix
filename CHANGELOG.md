@@ -2,6 +2,12 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
+## [0.8.1] — 2026-09-03
+
+### Corregido
+- **Clic en pestañas no cambiaba de vista** (regresión introducida en v0.7.0): la reescritura UI/UX perdió el event listener `click` de `[data-tab]`; solo sobrevivieron los atajos `Ctrl+1-5`. Ahora se usa delegación de eventos sobre el `[role=tablist]` (inmune a re-renders) `src/main.ts`.
+- **Test DOM de regresión** (`src/tabs.test.ts`, happy-dom): carga `index.html` + `main.ts` reales y verifica que el clic en cada pestaña activa su panel, actualiza `aria-selected` y que `Ctrl+4` sigue cambiando a Historial. Total frontend: 27 tests.
+
 ## [0.8.0] — 2026-09-03
 
 ### Añadido

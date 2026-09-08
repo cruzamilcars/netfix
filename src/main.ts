@@ -1128,6 +1128,13 @@ async function init(): Promise<void> {
 
 // ─── Event listeners ─────────────────────────────────────────────
 
+// Tabs (delegación: sobrevive a cualquier re-render de los botones)
+const tabList = document.querySelector<HTMLElement>("[role='tablist']");
+tabList?.addEventListener("click", (e) => {
+  const btn = (e.target as HTMLElement).closest<HTMLButtonElement>("[data-tab]");
+  if (btn) switchTab(btn.dataset.tab as TabId);
+});
+
 document.querySelectorAll<HTMLButtonElement>("button[data-action]").forEach((btn) => {
   btn.addEventListener("click", () => askConfirm(btn.dataset.action as Action));
 });
