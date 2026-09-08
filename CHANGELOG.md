@@ -2,6 +2,20 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
+## [0.9.0] — 2026-09-07
+
+### Añadido
+- **Rediseño visual completo — dirección "consola de instrumento"** (`src/styles.css`, `index.html`):
+  - **Nueva paleta**: fondo en tinta grafito `#0a0e16`; escala `slate` de Tailwind remapeada vía `@theme` en `src/styles.css` a tonos navy-ink, así todas las utilidades (estáticas y las generadas por `main.ts`) re-mapean solas sin tocar HTML dinámico.
+  - **Acento primario volt lime `#a9f241`** (texto oscuro encima) para la pestaña activa y la acción de confirmación del modal; semánticos info `#4fc3f7`, ok `#3dd68c`, warn `#f2b64c`, danger `#f2705f`.
+  - **Tipografía de instrumento IBM Plex Sans/Mono** (weights 400-700) servida offline desde `@fontsource/*` (subset latin, ~260 KB); mono para chips, consola, footer y version.
+  - **Header único sticky**: brand + pestañas en una sola barra con `backdrop-blur`, textura de puntos enmascarada y glow volt en el logotipo; pestaña activa como pill volt lime con resplandor.
+  - **Atmósfera**: glows radiales fijos sobre el fondo (volt/info/ok) + `::selection` en volt; `:focus-visible` volt; `prefers-reduced-motion` respetado.
+- **Verificación visual programática**: escaneo de estilos computados con Playwright/Edge headless sobre `dist/` (fuentes, sticky, pill activa, glows, texturas) antes de empaquetar.
+
+### Corregido
+- El header perdía `position: sticky` al definir `.site-header { position: relative }` en CSS (pisa la utilidad de Tailwind). Eliminada la regla; el fijado queda a cargo de las utilidades.
+
 ## [0.8.1] — 2026-09-03
 
 ### Corregido

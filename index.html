@@ -44,31 +44,41 @@
     <div id="toast-container" class="toast-container" role="status" aria-live="polite"></div>
 
     <div id="app" class="flex min-h-screen flex-col bg-slate-950 text-slate-200">
-      <header class="border-b border-slate-800/80 bg-slate-950/80 px-6 py-5">
-        <div class="mx-auto flex max-w-5xl items-center justify-between gap-4">
-          <div class="flex items-center gap-3">
-            <svg class="h-9 w-9" viewBox="0 0 24 24" fill="none" stroke="#22d3ee" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <circle cx="12" cy="5" r="2.4" />
-              <circle cx="5" cy="19" r="2.4" />
-              <circle cx="19" cy="19" r="2.4" />
-              <path d="M12 7.4v3.1M5 16.6v-2.1M19 16.6v-2.1M12 10.5 5.6 16.4M12 10.5l6.4 5.9" />
-              <circle cx="12" cy="17" r="1.9" />
-            </svg>
-            <div>
-              <h1 class="text-xl font-bold tracking-tight text-white">NetFix</h1>
-              <p class="text-xs text-slate-400" data-i18n="header.subtitle">Diagnóstico y reinicio de conexiones de red</p>
+      <header class="site-header sticky top-0 z-40 border-b border-slate-800/60 bg-slate-950/85 backdrop-blur-xl">
+        <div class="mx-auto flex max-w-5xl flex-col gap-3 px-6 py-4">
+          <div class="flex items-center justify-between gap-4">
+            <div class="flex items-center gap-3">
+              <svg class="brand-mark h-9 w-9" viewBox="0 0 24 24" fill="none" stroke="#a9f241" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="5" r="2.4" />
+                <circle cx="5" cy="19" r="2.4" />
+                <circle cx="19" cy="19" r="2.4" />
+                <path d="M12 7.4v3.1M5 16.6v-2.1M19 16.6v-2.1M12 10.5 5.6 16.4M12 10.5l6.4 5.9" />
+                <circle cx="12" cy="17" r="1.9" />
+              </svg>
+              <div>
+                <h1 class="text-xl font-bold tracking-tight text-white">NetFix</h1>
+                <p class="text-xs text-slate-400" data-i18n="header.subtitle">Diagnóstico y reinicio de conexiones de red</p>
+              </div>
+            </div>
+            <div class="flex items-center gap-2">
+              <button id="btn-lang" class="rounded-full border border-slate-700 bg-slate-900 px-2.5 py-1 text-xs font-semibold text-slate-300 transition hover:border-slate-500 hover:text-white" aria-label="Cambiar idioma a inglés">EN</button>
+              <button id="btn-shortcuts-help" class="rounded-full border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-slate-400 transition hover:border-slate-500 hover:text-slate-200" title="Atajos de teclado" aria-label="Ver atajos de teclado" data-i18n-title="shortcuts.help.title" data-i18n-aria="shortcuts.help.aria">
+                <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 8h.01M10 8h.01M14 8h.01M18 8h.01M8 12h.01M12 12h.01M16 12h.01M8 16h8"/></svg>
+              </button>
+              <span id="os-chip" class="os-chip rounded-full border border-slate-700 bg-slate-900 px-3 py-1 text-xs font-medium text-slate-300" role="status" data-i18n="os.detecting">
+                Detectando sistema…
+              </span>
+              <button id="btn-admin" class="hidden rounded-full border border-amber-500/40 bg-amber-500/10 px-3 py-1 text-xs font-medium text-amber-300 transition hover:bg-amber-500/20" title="Permite ver bytes por aplicación (ETW) y aplicar QoS sin repetir UAC" aria-label="Reiniciar como administrador" data-i18n-title="admin.btn.title" data-i18n-aria="admin.btn.aria"><span data-i18n="admin.btn">⚡ Reiniciar como admin</span></button>
             </div>
           </div>
-          <div class="flex items-center gap-2">
-            <button id="btn-lang" class="rounded-full border border-slate-700 bg-slate-900 px-2.5 py-1 text-xs font-semibold text-slate-300 transition hover:border-slate-500 hover:text-white" aria-label="Cambiar idioma a inglés">EN</button>
-            <button id="btn-shortcuts-help" class="rounded-full border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-slate-400 transition hover:border-slate-500 hover:text-slate-200" title="Atajos de teclado" aria-label="Ver atajos de teclado" data-i18n-title="shortcuts.help.title" data-i18n-aria="shortcuts.help.aria">
-              <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 8h.01M10 8h.01M14 8h.01M18 8h.01M8 12h.01M12 12h.01M16 12h.01M8 16h8"/></svg>
-            </button>
-            <span id="os-chip" class="rounded-full border border-slate-700 bg-slate-900 px-3 py-1 text-xs font-medium text-slate-300" role="status" data-i18n="os.detecting">
-              Detectando sistema…
-            </span>
-            <button id="btn-admin" class="hidden rounded-full border border-amber-500/40 bg-amber-500/10 px-3 py-1 text-xs font-medium text-amber-300 transition hover:bg-amber-500/20" title="Permite ver bytes por aplicación (ETW) y aplicar QoS sin repetir UAC" aria-label="Reiniciar como administrador" data-i18n-title="admin.btn.title" data-i18n-aria="admin.btn.aria"><span data-i18n="admin.btn">⚡ Reiniciar como admin</span></button>
-          </div>
+
+          <nav class="flex gap-1 overflow-x-auto" role="tablist" aria-label="Navegación principal" data-i18n-aria="nav.aria">
+            <button data-tab="actions" class="tab-btn tab-active" role="tab" aria-selected="true" aria-controls="tab-actions" id="tab-btn-actions" data-i18n="nav.actions">Acciones</button>
+            <button data-tab="diag" class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-diag" id="tab-btn-diag" data-i18n="nav.diag">Diagnóstico</button>
+            <button data-tab="monitor" class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-monitor" id="tab-btn-monitor" data-i18n="nav.monitor">Monitor</button>
+            <button data-tab="history" class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-history" id="tab-btn-history" data-i18n="nav.history">Historial</button>
+            <button data-tab="qos" class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-qos" id="tab-btn-qos" data-i18n="nav.qos">Prioridad</button>
+          </nav>
         </div>
       </header>
 
@@ -84,16 +94,6 @@
           <button id="btn-offline-dismiss" class="ml-auto shrink-0 rounded border border-amber-500/30 px-2 py-1 text-xs text-amber-300 hover:bg-amber-500/10" title="Ocultar hasta que cambie la conexión" aria-label="Ocultar banner offline" data-i18n-title="offline.hide.title" data-i18n-aria="offline.hide.aria"><span data-i18n="offline.hide">Ocultar</span></button>
         </div>
       </div>
-
-      <nav class="sticky top-0 z-40 border-b border-slate-800/80 bg-slate-950/90 backdrop-blur" role="tablist" aria-label="Navegación principal" data-i18n-aria="nav.aria">
-        <div class="mx-auto flex max-w-5xl gap-1 overflow-x-auto px-6 py-2">
-          <button data-tab="actions" class="tab-btn tab-active" role="tab" aria-selected="true" aria-controls="tab-actions" id="tab-btn-actions" data-i18n="nav.actions">Acciones</button>
-          <button data-tab="diag" class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-diag" id="tab-btn-diag" data-i18n="nav.diag">Diagnóstico</button>
-          <button data-tab="monitor" class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-monitor" id="tab-btn-monitor" data-i18n="nav.monitor">Monitor</button>
-          <button data-tab="history" class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-history" id="tab-btn-history" data-i18n="nav.history">Historial</button>
-          <button data-tab="qos" class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-qos" id="tab-btn-qos" data-i18n="nav.qos">Prioridad</button>
-        </div>
-      </nav>
 
       <main class="mx-auto w-full max-w-5xl flex-1 px-6 py-6">
         <!-- ACCIONES -->
@@ -327,7 +327,7 @@
         <p id="modal-text" class="mt-2 text-sm text-slate-300"></p>
         <div class="mt-6 flex justify-end gap-3">
           <button id="modal-cancel" class="rounded-lg border border-slate-700 px-4 py-2 text-sm text-slate-300 transition hover:bg-slate-800" data-i18n="modal.cancel">Cancelar</button>
-          <button id="modal-ok" class="rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-950 transition hover:bg-emerald-400" data-i18n="modal.ok">Continuar</button>
+          <button id="modal-ok" class="rounded-lg bg-[var(--volt)] px-4 py-2 text-sm font-semibold text-[#0a0e16] transition hover:bg-[var(--volt-strong)]" data-i18n="modal.ok">Continuar</button>
         </div>
       </div>
     </div>
