@@ -2,7 +2,7 @@
  *  Todos los módulos de src/ui importan de aquí (sin ciclos entre sí).
  */
 import { createDedup, createTtlCache } from "../utils/async";
-import type { Action, AppTraffic, BrowserEntry } from "../types";
+import type { Action, AppTraffic, BrowserEntry, DeviceInfo } from "../types";
 
 export const $ = <T extends HTMLElement>(sel: string): T =>
   document.querySelector(sel) as T;
@@ -53,6 +53,9 @@ export const ui = {
   consoleCollapsed: false,
   logFilterText: "",
   activeToastCount: 0,
+  // Escudo
+  shieldDevices: [] as DeviceInfo[],
+  lang: "es" as "es" | "en",
 };
 
 // ─── Caché de diagnóstico (ver src/utils/async.ts) ───────────────

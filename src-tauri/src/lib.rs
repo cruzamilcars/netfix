@@ -5,6 +5,7 @@ mod i18n;
 mod monitor;
 mod net_ops;
 mod qos;
+mod shield;
 mod wifi;
 
 use admin::{check_updates, download_latest_release, get_app_version, is_admin, relaunch_as_admin};
@@ -17,6 +18,7 @@ use monitor::{kill_app, start_monitor, stop_monitor, MonitorState};
 use net_ops::{clear_dns_cache, get_os_info, net_action, save_export};
 use wifi::{get_wifi_info, get_wifi_password};
 use qos::{apply_priority, clear_priority};
+use shield::{scan_devices, dns_profiles, apply_dns_profile, router_status, upnp_list_port_mappings, upnp_delete_port_mapping};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -47,7 +49,13 @@ pub fn run() {
             delete_browser_history,
             apply_priority,
             clear_priority,
-            set_lang
+            set_lang,
+            scan_devices,
+            dns_profiles,
+            apply_dns_profile,
+            router_status,
+            upnp_list_port_mappings,
+            upnp_delete_port_mapping
         ]);
 
     // Una sola instancia: si ya está abierta, enfoca su ventana.

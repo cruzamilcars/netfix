@@ -1,0 +1,183 @@
+import { invoke } from "@tauri-apps/api/core";
+import { t } from "../i18n";
+import type { DeviceInfo, DnsProfile, RouterStatus, PortMapping } from "../types";
+import { $, ui } from "./dom";
+import { appendLog } from "./console";
+import { showToast } from "./toasts";
+import { setBtnBusy } from "./feedback";
+
+// ────────────────────────────── Dispositivos ────
+
+export async function scanDevices(): Promise<void> {
+  const btn = $("#btn-scan-devices") as HTMLButtonElement;
+  const box = $("#shield-devices") as HTMLDivElement;
+  setBtnBusy(btn, true);
+  box.innerHTML = `<div class="text-subtle">${t("escudo.scanning")}</div>`;
+  try {
+    const devices = await invoke<DeviceInfo[]>("scan_devices");
+    ui.shieldDevices = devices;
+    renderDeviceTable(devices);
+    appendLog("success", `${t("escudo.devices_found")}: ${devices.length}`);
+    showToast("success", `${t("escudo.devices_found")}: ${devices.length}`);
+  } catch (e) {
+    box.innerHTML = `<div class="text-danger">${String(e)}</div>`;
+    appendLog("error", String(e));
+    showToast("error", String(e));
+  } finally {
+    setBtnBusy(btn, false);
+  }
+}
+
+function renderDeviceTable(devices: DeviceInfo[]): void {
+  const box = $("#shield-devices") as HTMLDivElement;
+  if (devices.length === 0) {
+    box.innerHTML = `<div class="text-subtle">${t("escudo.no_devices")}</div>`;
+    return;
+  }
+  let html = `<table class="w-full text-sm"><thead><tr>
+    <th class="text-left pb-2">${t("escudo.th_ip")}</th>
+    <th class="text-left pb-2">${t("escudo.th_mac")}</th>
+    <th class="text-left pb-2">${t("escudo.th_vendor")}</th>
+  </tr></thead><tbody>`;
+  for (const d of devices) {
+    html += `<tr class="border-t border-white/5">
+      <td class="py-1.5">${d.ip}</td>
+      <td class="py-1.5 font-mono text-xs">${d.mac}</td>
+      <td class="py-1.5 text-subtle">${d.vendor}</td>
+    </tr>`;
+  }
+  html += "</tbody></table>";
+  box.innerHTML = html;
+}
+
+// ────────────────────────────── DNS Profiles ────
+
+let cachedDnsProfiles: DnsProfile[] | null = null;
+
+async function getDnsProfiles(): Promise<DnsProfile[]> {
+  if (!cachedDnsProfiles) {
+    cachedDnsProfiles = await invoke<DnsProfile[]>("dns_profiles");
+  }
+  return cachedDnsProfiles;
+}
+
+export async function renderDnsProfiles(): Promise<void> {
+  const box = $("#shield-dns") as HTMLDivElement;
+  try {
+    const profiles = await getDnsProfiles();
+    let html = '<div class="flex flex-col gap-2">';
+    for (const p of profiles) {
+      const label = ui.lang === "en" ? p.label_en : p.label_es;
+      html += `<button data-dns="${p.id}" class="shield-dns-btn text-left px-3 py-2 rounded-lg border border-white/10 hover:border-volt/50 transition">
+        <span class="text-sm">${label}</span>
+        <span class="text-xs text-subtle ml-2">${p.servers.join(", ") || t("escudo.dns_dhcp")}</span>
+      </button>`;
+    }
+    html += "</div>";
+    box.innerHTML = html;
+    box.querySelectorAll<HTMLButtonElement>("[data-dns]").forEach((btn) => {
+      btn.addEventListener("click", () => void applyDns(btn.dataset.dns!));
+    });
+  } catch (e) {
+    box.innerHTML = `<div class="text-danger">${String(e)}</div>`;
+  }
+}
+
+async function applyDns(profileId: string): Promise<void> {
+  appendLog("info", `${t("escudo.applying_dns")}: ${profileId}...`);
+  try {
+    const msg = await invoke<string>("apply_dns_profile", { profileId });
+    appendLog("success", msg);
+    showToast("success", msg);
+  } catch (e) {
+    appendLog("error", String(e));
+    showToast("error", String(e));
+  }
+}
+
+// ────────────────────────────── Router Status ────
+
+export async function checkRouterStatus(): Promise<void> {
+  const btn = $("#btn-router-status") as HTMLButtonElement;
+  const box = $("#shield-router") as HTMLDivElement;
+  setBtnBusy(btn, true);
+  box.innerHTML = `<div class="text-subtle">${t("escudo.checking_router")}</div>`;
+  try {
+    const status = await invoke<RouterStatus>("router_status");
+    let html = `<div class="flex flex-col gap-2 text-sm">`;
+    html += `<div class="flex justify-between"><span class="text-subtle">${t("escudo.gateway")}</span><span>${status.gateway}</span></div>`;
+    html += `<div class="flex justify-between"><span class="text-subtle">${t("escudo.router_model")}</span><span>${status.model}</span></div>`;
+    html += `<div class="flex justify-between"><span class="text-subtle">${t("escudo.latency")}</span><span>${status.latency_ms !== null ? status.latency_ms.toFixed(1) + " ms" : "—"}</span></div>`;
+    html += "</div>";
+    box.innerHTML = html;
+    appendLog("success", `${t("escudo.router_ok")}: ${status.gateway} (${status.model})`);
+  } catch (e) {
+    box.innerHTML = `<div class="text-danger">${String(e)}</div>`;
+    appendLog("error", String(e));
+    showToast("error", String(e));
+  } finally {
+    setBtnBusy(btn, false);
+  }
+}
+
+// ────────────────────────────── UPnP ────
+
+export async function listUpnpMappings(): Promise<void> {
+  const btn = $("#btn-upnp-list") as HTMLButtonElement;
+  const box = $("#shield-upnp") as HTMLDivElement;
+  setBtnBusy(btn, true);
+  box.innerHTML = `<div class="text-subtle">${t("escudo.upnp_scanning")}</div>`;
+  try {
+    const mappings = await invoke<PortMapping[]>("upnp_list_port_mappings");
+    if (mappings.length === 0) {
+      box.innerHTML = `<div class="text-subtle">${t("escudo.no_mappings")}</div>`;
+      appendLog("info", t("escudo.no_mappings"));
+      return;
+    }
+    let html = `<table class="w-full text-sm"><thead><tr>
+      <th class="text-left pb-2">${t("escudo.th_ext_port")}</th>
+      <th class="text-left pb-2">${t("escudo.th_proto")}</th>
+      <th class="text-left pb-2">${t("escudo.th_internal")}</th>
+      <th class="text-left pb-2">${t("escudo.th_desc")}</th>
+      <th class="pb-2"></th>
+    </tr></thead><tbody>`;
+    for (const m of mappings) {
+      html += `<tr class="border-t border-white/5">
+        <td class="py-1.5">${m.external_port}</td>
+        <td class="py-1.5">${m.protocol}</td>
+        <td class="py-1.5 font-mono text-xs">${m.internal_ip}:${m.internal_port}</td>
+        <td class="py-1.5 text-subtle">${m.description}</td>
+        <td class="py-1.5"><button class="upnp-del text-danger text-xs hover:underline" data-port="${m.external_port}" data-proto="${m.protocol}">${t("btn.delete")}</button></td>
+      </tr>`;
+    }
+    html += "</tbody></table>";
+    box.innerHTML = html;
+    box.querySelectorAll<HTMLButtonElement>(".upnp-del").forEach((btn) => {
+      btn.addEventListener("click", () => void deleteUpnp(btn.dataset.port!, btn.dataset.proto!));
+    });
+    appendLog("info", `${t("escudo.mappings_found")}: ${mappings.length}`);
+  } catch (e) {
+    box.innerHTML = `<div class="text-danger">${String(e)}</div>`;
+    appendLog("error", String(e));
+    showToast("error", String(e));
+  } finally {
+    setBtnBusy(btn, false);
+  }
+}
+
+async function deleteUpnp(port: string, proto: string): Promise<void> {
+  appendLog("info", `${t("escudo.deleting_mapping")}: ${port}/${proto}...`);
+  try {
+    const msg = await invoke<string>("upnp_delete_port_mapping", { externalPort: Number(port), protocol: proto });
+    appendLog("success", msg);
+    showToast("success", msg);
+    void listUpnpMappings();
+  } catch (e) {
+    appendLog("error", String(e));
+    showToast("error", String(e));
+  }
+}
+
+export function initShield(): void {
+  void renderDnsProfiles();
+}

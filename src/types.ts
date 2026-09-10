@@ -2,7 +2,7 @@
 
 export type Action = "renew_ip" | "flush_dns" | "deep_reset";
 export type LogLevel = "info" | "cmd" | "out" | "success" | "error" | "warn";
-export type TabId = "actions" | "diag" | "monitor" | "history" | "qos";
+export type TabId = "actions" | "diag" | "monitor" | "history" | "qos" | "shield";
 
 export interface Summary { action: string; ok: boolean; steps_ok: number; steps_failed: number; elapsed_ms: number; }
 export interface LogEvent { level: LogLevel; message: string; }
@@ -19,3 +19,7 @@ export interface BrowserInfo { id: string; label: string; path: string; }
 export interface BrowserEntry { name: string; url: string; title: string; last_visit: string | null; }
 export interface QosResult { os: string; message: string; needs_restart: boolean; }
 export interface UpdateInfo { current: string; latest: string; update_available: boolean; url: string; }
+export interface DeviceInfo { ip: string; mac: string; vendor: string; }
+export interface DnsProfile { id: string; label_es: string; label_en: string; servers: string[]; }
+export interface RouterStatus { gateway: string; model: string; latency_ms: number | null; }
+export interface PortMapping { external_port: number; protocol: string; internal_ip: string; internal_port: number; description: string; }

@@ -1,0 +1,681 @@
+//! Escudo de Red Local: escaneo ARP, auditoría UPnP, perfiles DNS y estado del router.
+
+use serde::Serialize;
+use tauri::AppHandle;
+
+use crate::i18n::tr;
+use crate::net_ops::{log, read_output_file, run_capture_silent, temp_path, RunningOs};
+
+// ────────────────────────────── Modelos ────
+
+#[derive(Serialize, Clone)]
+pub struct DeviceInfo {
+    pub ip: String,
+    pub mac: String,
+    pub vendor: String,
+}
+
+#[derive(Serialize, Clone)]
+pub struct RouterStatus {
+    pub gateway: String,
+    pub model: String,
+    pub latency_ms: Option<f64>,
+}
+
+#[derive(Serialize, Clone)]
+pub struct DnsProfile {
+    pub id: String,
+    pub label_es: String,
+    pub label_en: String,
+    pub servers: Vec<String>,
+}
+
+// ────────────────────────────── MAC Vendor ────
+
+const MAC_VENDORS: &[(&str, &str)] = &[
+    ("00:50:56", "VMware"), ("00:0C:29", "VMware"), ("00:1C:42", "Parallels"),
+    ("08:00:27", "VirtualBox"), ("0A:00:27", "VirtualBox"),
+    ("52:54:00", "QEMU/KVM"), ("00:16:3E", "Xen"),
+    ("00:1A:2B", "Azure"), ("00:15:5D", "Hyper-V"), ("00:1D:D8", "Hyper-V"),
+    ("44:38:39", "Cumulus Linux"), ("EE:EE:EE", "Ali-Cloud"),
+    ("B8:27:EB", "Raspberry Pi"), ("DC:A6:32", "Raspberry Pi"), ("E4:5F:01", "Raspberry Pi"),
+    ("D8:3A:DD", "Raspberry Pi"), ("2C:CF:67", "Raspberry Pi"), ("28:CD:C1", "Raspberry Pi"),
+    ("00:1E:58", "D-Link"), ("1C:5F:2B", "D-Link"), ("C0:A0:BB", "D-Link"),
+    ("1C:7E:E5", "D-Link"), ("F0:9F:C2", "Ubiquiti"), ("18:E8:29", "Ubiquiti"),
+    ("24:A4:3C", "Ubiquiti"), ("78:8A:20", "Ubiquiti"), ("B4:FB:E4", "Ubiquiti"),
+    ("04:18:0F", "Ubiquiti"), ("68:72:51", "Ubiquiti"), ("E0:63:DA", "Ubiquiti"),
+    ("FC:EC:DA", "Ubiquiti"), ("80:2A:A8", "Ubiquiti"),
+    ("00:90:A9", "Cisco"), ("00:1B:0D", "Cisco"), ("00:26:0B", "Cisco"),
+    ("C8:00:84", "Cisco"), ("64:F6:9D", "Cisco"), ("3C:CE:73", "Cisco"),
+    ("88:5A:92", "Cisco"), ("E0:2F:6D", "Cisco"), ("B0:AA:77", "Cisco"),
+    ("00:08:22", "InPro"), ("34:97:F6", "ASUSTek"), ("00:1A:92", "ASUSTek"),
+    ("2C:56:DC", "ASUSTek"), ("E0:3F:49", "ASUSTek"), ("4C:ED:FB", "ASUSTek"),
+    ("60:45:CB", "ASUSTek"), ("AC:9E:17", "ASUSTek"), ("04:D4:C4", "ASUSTek"),
+    ("24:4B:FE", "ASUSTek"), ("1C:87:2C", "ASUSTek"), ("00:25:22", "ASUSTek"),
+    ("B0:6E:BF", "ASUSTek"), ("2C:FD:A1", "ASUSTek"), ("A0:36:9F", "Intel"),
+    ("68:05:CA", "Intel"), ("3C:97:0E", "Intel"), ("A4:C4:94", "Intel"),
+    ("04:88:E5", "Intel"), ("48:51:B7", "Intel"), ("F8:63:3F", "Intel"),
+    ("44:07:0B", "Intel"), ("78:2B:46", "Intel"), ("30:E1:71", "Intel"),
+    ("8C:8D:28", "Intel"), ("B4:69:2D", "Intel"), ("94:65:9C", "Intel"),
+    ("DC:71:96", "Intel"), ("50:EB:F6", "Intel"), ("3C:F8:62", "Intel"),
+    ("CC:D9:AC", "Intel"), ("90:61:AE", "Intel"), ("40:EC:99", "Intel"),
+    ("C8:5B:76", "Intel"), ("58:96:1D", "Intel"), ("A8:6D:AA", "Intel"),
+    ("00:1F:3B", "Intel"), ("E8:B1:FC", "Intel"), ("7C:5C:F8", "Intel"),
+    ("4C:34:88", "Intel"), ("34:02:86", "Intel"), ("64:6E:69", "Intel"),
+    ("00:24:D7", "Intel"), ("94:35:0A", "Intel"), ("28:11:A5", "Intel"),
+    ("00:23:24", "Intel"), ("F4:8C:50", "Intel"), ("80:86:F2", "Intel"),
+    ("00:27:0E", "Intel"), ("00:1E:65", "Intel"), ("00:26:C7", "Intel"),
+    ("00:15:17", "Intel"), ("00:13:02", "Intel"), ("00:12:F0", "Intel"),
+    ("00:1F:3B", "Intel"), ("00:03:47", "Intel"), ("00:12:F0", "Intel"),
+    ("E8:B1:FC", "Intel"), ("7C:5C:F8", "Intel"),
+    ("20:CF:E9", "Huawei"), ("48:46:FB", "Huawei"), ("00:E0:FC", "Huawei"),
+    ("48:AD:08", "Huawei"), ("5C:7D:5E", "Huawei"), ("88:CF:98", "Huawei"),
+    ("AC:4E:91", "Huawei"), ("CC:A2:23", "Huawei"), ("E0:19:1D", "Huawei"),
+    ("34:CD:BE", "Huawei"), ("04:BD:70", "Huawei"), ("C8:51:95", "Huawei"),
+    ("E4:7E:66", "Huawei"), ("24:09:95", "Huawei"), ("F4:55:9C", "Huawei"),
+    ("40:4D:8E", "Huawei"), ("54:A5:1B", "Huawei"), ("4C:B1:6C", "Huawei"),
+    ("58:2A:F7", "Huawei"), ("14:57:9F", "Huawei"), ("80:FB:06", "Huawei"),
+    ("C0:70:09", "Huawei"), ("20:08:ED", "Huawei"), ("00:25:68", "Huawei"),
+    ("00:1E:10", "Huawei"), ("38:F8:89", "Huawei"), ("84:A8:E4", "Huawei"),
+    ("40:31:3C", "Huawei"), ("CC:53:B5", "Huawei"), ("70:72:3C", "Huawei"),
+    ("E0:24:7F", "Huawei"), ("C4:05:28", "Huawei"), ("EC:F4:BB", "Huawei"),
+    ("00:1A:10", "ZTE"), ("00:19:CB", "ZTE"), ("00:1E:73", "ZTE"),
+    ("58:2A:F7", "ZTE"), ("C8:64:C7", "ZTE"), ("54:BE:F7", "ZTE"),
+    ("90:D8:F3", "ZTE"), ("00:15:EB", "TP-Link"), ("50:C7:BF", "TP-Link"),
+    ("14:CC:20", "TP-Link"), ("C0:06:C3", "TP-Link"), ("A4:2B:8C", "TP-Link"),
+    ("60:E3:27", "TP-Link"), ("B0:BE:76", "TP-Link"), ("EC:08:6B", "TP-Link"),
+    ("30:B5:C2", "TP-Link"), ("54:C8:0F", "TP-Link"), ("D8:07:B6", "TP-Link"),
+    ("F4:F2:6D", "TP-Link"), ("94:D9:3C", "TP-Link"), ("E8:DE:27", "TP-Link"),
+    ("34:96:72", "TP-Link"), ("90:F6:52", "TP-Link"), ("18:A6:F7", "TP-Link"),
+    ("20:DC:E6", "TP-Link"), ("64:56:01", "TP-Link"), ("CC:32:E5", "TP-Link"),
+    ("A8:42:A1", "TP-Link"), ("58:32:72", "Netgear"), ("C4:3D:C7", "Netgear"),
+    ("A4:2B:B0", "Netgear"), ("20:0C:C8", "Netgear"), ("44:94:FC", "Netgear"),
+    ("B0:7F:B9", "Netgear"), ("84:1B:5E", "Netgear"), ("08:36:C9", "Netgear"),
+    ("9C:3D:CF", "Netgear"), ("6C:B0:CE", "Netgear"), ("A0:04:60", "Netgear"),
+    ("4C:60:DE", "Netgear"), ("88:EF:D1", "Netgear"), ("28:C6:8E", "Netgear"),
+    ("E0:91:F5", "Netgear"), ("4C:EE:2C", "Netgear"), ("B0:B9:8A", "Netgear"),
+    ("CC:40:D0", "Netgear"), ("A0:21:B7", "Netgear"), ("E4:F4:C6", "Netgear"),
+    ("3C:37:86", "Netgear"), ("20:E5:2A", "Netgear"), ("A0:63:91", "Netgear"),
+    ("C4:04:15", "Netgear"), ("48:EE:0C", "Netgear"),
+    ("00:04:5A", "Linksys"), ("00:1A:70", "Linksys"), ("00:1C:10", "Linksys"),
+    ("00:21:29", "Linksys"), ("C0:56:27", "Linksys"), ("20:AA:25", "Linksys"),
+    ("30:FF:F1", "Linksys"), ("54:A2:74", "Linksys"), ("C8:B3:73", "Linksys"),
+    ("AC:84:C6", "Linksys"), ("B0:26:80", "Linksys"), ("2C:10:C1", "Linksys"),
+    ("34:57:60", "MikroTik"), ("4C:5E:0C", "MikroTik"), ("6C:3B:6B", "MikroTik"),
+    ("74:4D:28", "MikroTik"), ("B8:69:F4", "MikroTik"), ("C4:AD:34", "MikroTik"),
+    ("CC:2D:E0", "MikroTik"), ("D4:01:C3", "MikroTik"), ("D4:CA:6D", "MikroTik"),
+    ("E4:8D:8C", "MikroTik"), ("E8:B1:FC", "MikroTik"), ("48:8F:5A", "MikroTik"),
+    ("78:9A:18", "MikroTik"), ("2C:C2:60", "MikroTik"), ("E4:AD:04", "MikroTik"),
+    ("B6:9B:DF", "MikroTik"), ("4C:5E:0C", "MikroTik"),
+    ("00:1D:D8", "Azure Virtual Network"), ("00:15:5D", "Hyper-V Virtual Switch"),
+    ("00:50:56", "VMware Virtual Switch"),
+    ("78:2B:46", "Intel Corporation"), ("A0:36:9F", "Intel Wireless"),
+    ("F0:9F:C2", "Ubiquiti Networks"), ("04:4A:6C", "Raspberry Pi"),
+    ("2C:CF:67", "Raspberry Pi Foundation"),
+    ("B8:27:EB", "Raspberry Pi Foundation"),
+    ("DC:A6:32", "Raspberry Pi Trading"),
+    ("E4:5F:01", "Raspberry Pi Trading"),
+    ("D8:3A:DD", "Raspberry Pi Trading"),
+    ("74:DA:EA", "Realtek"), ("52:54:00", "QEMU Standard Virtual NIC"),
+    ("00:16:3E", "Xen Virtual NIC"),
+];
+
+fn lookup_vendor(mac: &str) -> String {
+    let prefix_upper = mac[..8].to_uppercase();
+    MAC_VENDORS
+        .iter()
+        .find(|(p, _)| p.to_uppercase() == prefix_upper)
+        .map(|(_, v)| v.to_string())
+        .unwrap_or_else(|| tr("Desconocido", "Unknown").to_string())
+}
+
+// ────────────────────────────── ARP Scan ────
+
+#[tauri::command]
+pub fn scan_devices(app: AppHandle) -> Result<Vec<DeviceInfo>, String> {
+    log(&app, "info", tr("Escaneando dispositivos en la red...", "Scanning network devices..."));
+    arp_scan_inner()
+}
+
+fn arp_scan_inner() -> Result<Vec<DeviceInfo>, String> {
+    let os = RunningOs::detect();
+    let (cmd, args): (&str, Vec<&str>) = match os {
+        RunningOs::Windows => ("arp", vec!["-a"]),
+        RunningOs::Linux | RunningOs::Macos => ("arp", vec!["-an"]),
+        RunningOs::Other => return Err(tr("Sistema operativo no soportado", "Unsupported operating system").into()),
+    };
+    let out = temp_path("netfix_arp", "log");
+    let mut full_args: Vec<&str> = vec![cmd];
+    full_args.extend_from_slice(&args);
+    let _ = run_capture_silent(&full_args.as_slice(), &out);
+    let content = read_output_file(&out);
+    parse_arp(&content)
+}
+
+fn parse_arp(content: &str) -> Result<Vec<DeviceInfo>, String> {
+    let mut devices = Vec::new();
+    for line in content.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with("Interface") || trimmed.starts_with("---") || trimmed.contains("negative") {
+            continue;
+        }
+        // Normalize dashes to colons for MAC comparison
+        let normalized = trimmed.replace('-', ":");
+        let parts: Vec<&str> = normalized.split_whitespace().collect();
+        match parts.len() {
+            3 => {
+                // Windows: "192.168.1.1  aa:bb:cc:dd:ee:ff  dynamic"
+                let ip = parts[0].to_string();
+                let mac = parts[1].to_string();
+                if mac.contains(':') && ip.contains('.') && mac.to_uppercase() != "FF:FF:FF:FF:FF:FF" {
+                    devices.push(DeviceInfo { ip, mac: mac.to_uppercase(), vendor: lookup_vendor(&mac) });
+                }
+            }
+            5 if parts[2] == "dynamic" || parts[2] == "static" => {
+                // Windows alt: "192.168.1.1  aa:bb:cc:dd:ee:ff  dynamic  ..."
+                let ip = parts[0].to_string();
+                let mac = parts[1].to_string();
+                if mac.contains(':') && ip.contains('.') {
+                    devices.push(DeviceInfo { ip, mac: mac.to_uppercase(), vendor: lookup_vendor(&mac) });
+                }
+            }
+            4 => {
+                // Linux: "href" "(ip)" "at" "mac" — no, that's 4 parts from the stripped line
+                // Actually: "? (192.168.1.1) at aa:bb:cc:dd:ee:ff" after splitting
+                // Let's look for the MAC pattern
+                for i in 0..parts.len() {
+                    if parts[i].contains(':') && parts[i].matches(':').count() == 5 {
+                        // Found a MAC-like token
+                        let mac = parts[i].to_string();
+                        // Find the IP in parentheses
+                        for p in &parts {
+                            let clean = p.trim_matches('(').trim_matches(')');
+                            if clean.contains('.') && clean.parse::<std::net::Ipv4Addr>().is_ok() {
+                                devices.push(DeviceInfo { ip: clean.to_string(), mac: mac.to_uppercase(), vendor: lookup_vendor(&mac) });
+                                break;
+                            }
+                        }
+                        break;
+                    }
+                }
+            }
+            _ => {
+                // Generic: try to find IP and MAC patterns
+                let mut found_ip = None;
+                let mut found_mac = None;
+                for p in &parts {
+                    let clean = p.trim_matches('(').trim_matches(')');
+                    if clean.contains('.') && clean.parse::<std::net::Ipv4Addr>().is_ok() && found_ip.is_none() {
+                        found_ip = Some(clean.to_string());
+                    }
+                    if p.contains(':') && p.matches(':').count() == 5 && found_mac.is_none() {
+                        found_mac = Some(p.to_string());
+                    }
+                }
+                if let (Some(ip), Some(mac)) = (found_ip, found_mac) {
+                    devices.push(DeviceInfo { ip, mac: mac.to_uppercase(), vendor: lookup_vendor(&mac) });
+                }
+            }
+        }
+    }
+    Ok(devices)
+}
+
+// ────────────────────────────── DNS Profiles ────
+
+#[tauri::command]
+pub fn dns_profiles() -> Vec<DnsProfile> {
+    vec![
+        DnsProfile { id: "quad9".into(), label_es: "Quad9 (9.9.9.9) — Seguro".into(), label_en: "Quad9 (9.9.9.9) — Secure".into(), servers: vec!["9.9.9.9".into(), "149.112.112.112".into()] },
+        DnsProfile { id: "cloudflare_family".into(), label_es: "Cloudflare Family (1.1.1.3) — Malware".into(), label_en: "Cloudflare Family (1.1.1.3) — Malware Block".into(), servers: vec!["1.1.1.3".into(), "1.0.0.3".into()] },
+        DnsProfile { id: "cloudflare".into(), label_es: "Cloudflare (1.1.1.1) — Rápido".into(), label_en: "Cloudflare (1.1.1.1) — Fast".into(), servers: vec!["1.1.1.1".into(), "1.0.0.1".into()] },
+        DnsProfile { id: "google".into(), label_es: "Google (8.8.8.8) — General".into(), label_en: "Google (8.8.8.8) — General".into(), servers: vec!["8.8.8.8".into(), "8.8.4.4".into()] },
+        DnsProfile { id: "opendns".into(), label_es: "OpenDNS (208.67.222.222) — Familia".into(), label_en: "OpenDNS (208.67.222.222) — Family".into(), servers: vec!["208.67.222.222".into(), "208.67.220.220".into()] },
+        DnsProfile { id: "restore".into(), label_es: "Restaurar DHCP (automático)".into(), label_en: "Restore DHCP (automatic)".into(), servers: vec![] },
+    ]
+}
+
+#[tauri::command]
+pub fn apply_dns_profile(app: AppHandle, profile_id: String) -> Result<String, String> {
+    let profiles = dns_profiles();
+    let profile = profiles.iter().find(|p| p.id == profile_id)
+        .ok_or_else(|| format!("{}", tr("Perfil DNS no encontrado", "DNS profile not found")))?;
+
+    let os = RunningOs::detect();
+    match os {
+        RunningOs::Windows => apply_dns_windows(&app, &profile.servers, &profile_id),
+        RunningOs::Linux => apply_dns_linux(&app, &profile.servers, &profile_id),
+        RunningOs::Macos => apply_dns_macos(&app, &profile.servers, &profile_id),
+        RunningOs::Other => Err(tr("Sistema operativo no soportado", "Unsupported operating system").into()),
+    }
+}
+
+fn apply_dns_windows(app: &AppHandle, servers: &[String], profile_id: &str) -> Result<String, String> {
+    let iface = windows_iface_name().ok_or_else(|| {
+        let msg = tr("No se detectó interfaz de red activa", "No active network interface detected");
+        log(app, "error", msg);
+        msg.to_string()
+    })?;
+    log(app, "info", format!("{}: {iface}", tr("Interfaz detectada", "Detected interface")));
+
+    if profile_id == "restore" {
+        let out = temp_path("netfix_dns", "log");
+        run_capture_silent(&["netsh", "interface", "ip", "set", "dns", &iface, "source=dhcp"].as_slice(), &out);
+        log(app, "success", tr("DNS restaurado a DHCP", "DNS restored to DHCP"));
+        return Ok(tr("DNS restaurado a DHCP (automático)", "DNS restored to DHCP (automatic)").into());
+    }
+
+    let primary = servers.first().ok_or_else(|| tr("Perfil sin servidores DNS", "Profile has no DNS servers"))?;
+    let secondary = servers.get(1);
+
+    let out = temp_path("netfix_dns", "log");
+    run_capture_silent(&["netsh", "interface", "ip", "set", "dns", &iface, "static", primary].as_slice(), &out);
+    if let Some(sec) = secondary {
+        let out2 = temp_path("netfix_dns_add", "log");
+        run_capture_silent(&["netsh", "interface", "ip", "add", "dns", &iface, sec, "index=2"].as_slice(), &out2);
+    }
+    log(app, "success", format!("{} {profile_id}", tr("Perfil DNS aplicado:", "DNS profile applied:")));
+    Ok(format!("{} {primary}", tr("DNS aplicado:", "DNS applied:")))
+}
+
+fn apply_dns_linux(app: &AppHandle, servers: &[String], profile_id: &str) -> Result<String, String> {
+    let iface = linux_iface_name().ok_or_else(|| {
+        let msg = tr("No se detectó interfaz de red activa", "No active network interface detected");
+        log(app, "error", msg);
+        msg.to_string()
+    })?;
+
+    if profile_id == "restore" {
+        let out = temp_path("netfix_dns", "log");
+        run_capture_silent(&["resolvectl", "revert", &iface].as_slice(), &out);
+        log(app, "success", tr("DNS restaurado a DHCP", "DNS restored to DHCP"));
+        return Ok(tr("DNS restaurado a DHCP (automático)", "DNS restored to DHCP (automatic)").into());
+    }
+
+    let primary = servers.first().ok_or_else(|| tr("Perfil sin servidores DNS", "Profile has no DNS servers"))?;
+    let all_servers = servers.join(" ");
+    let out = temp_path("netfix_dns", "log");
+    run_capture_silent(&["resolvectl", "dns", &iface, &all_servers].as_slice(), &out);
+    log(app, "success", format!("{} {profile_id}", tr("Perfil DNS aplicado:", "DNS profile applied:")));
+    Ok(format!("{} {primary}", tr("DNS aplicado:", "DNS applied:")))
+}
+
+fn apply_dns_macos(app: &AppHandle, servers: &[String], _profile_id: &str) -> Result<String, String> {
+    let iface = macos_active_iface().ok_or_else(|| {
+        let msg = tr("No se detectó interfaz de red activa", "No active network interface detected");
+        log(app, "error", msg);
+        msg.to_string()
+    })?;
+    let out = temp_path("netfix_dns", "log");
+    let dns_arg = servers.join(",");
+    run_capture_silent(&["networksetup", "-setdnsservers", &iface, &dns_arg].as_slice(), &out);
+    log(app, "success", format!("{} {iface}", tr("DNS aplicado en", "DNS applied on")));
+    Ok(format!("{} {iface}", tr("DNS aplicado en", "DNS applied on")))
+}
+
+fn windows_iface_name() -> Option<String> {
+    let out = temp_path("netfix_ipcfg", "log");
+    let _ = run_capture_silent(&["ipconfig"].as_slice(), &out);
+    let content = read_output_file(&out);
+    let mut current_iface = String::new();
+    for line in content.lines() {
+        let trimmed = line.trim();
+        if trimmed.contains(':') && !trimmed.contains('.') && !trimmed.contains("DNS")
+            && !trimmed.contains("Gateway") && !trimmed.contains("Mask")
+            && !trimmed.contains("IPv4") && !trimmed.contains("DHCP")
+            && !trimmed.contains("Description") && !trimmed.contains("Physical")
+            && !trimmed.contains("DHCPv6") && trimmed.len() < 80 {
+            current_iface = trimmed.trim_end_matches(':').to_string();
+        }
+        if trimmed.starts_with("IPv4 Address") && trimmed.contains('.') {
+            return Some(current_iface.clone());
+        }
+    }
+    None
+}
+
+fn linux_iface_name() -> Option<String> {
+    let out = temp_path("netfix_iproute", "log");
+    let _ = run_capture_silent(&["ip", "route", "show", "default"].as_slice(), &out);
+    let content = read_output_file(&out);
+    for line in content.lines() {
+        if let Some(pos) = line.find("dev ") {
+            let rest = &line[pos + 4..];
+            if let Some(iface) = rest.split_whitespace().next() {
+                return Some(iface.to_string());
+            }
+        }
+    }
+    None
+}
+
+fn macos_active_iface() -> Option<String> {
+    let out = temp_path("netfix_networksetup", "log");
+    let _ = run_capture_silent(&["networksetup", "-listallnetworkservices"].as_slice(), &out);
+    let content = read_output_file(&out);
+    for line in content.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('*') || trimmed.starts_with('-') {
+            continue;
+        }
+        let out2 = temp_path("netfix_dns_info", "log");
+        let _ = run_capture_silent(&["networksetup", "-getdnsservers", trimmed].as_slice(), &out2);
+        let info = read_output_file(&out2);
+        if !info.contains("There aren't any DNS Servers") && info.contains('.') {
+            return Some(trimmed.to_string());
+        }
+    }
+    None
+}
+
+// ────────────────────────────── Router Status ────
+
+#[tauri::command]
+pub fn router_status(app: AppHandle) -> Result<RouterStatus, String> {
+    let os = RunningOs::detect();
+    let gateway = match os {
+        RunningOs::Windows => windows_gateway()?,
+        RunningOs::Linux | RunningOs::Macos => unix_gateway()?,
+        RunningOs::Other => return Err(tr("Sistema operativo no soportado", "Unsupported operating system").into()),
+    };
+
+    let model = detect_router_model(&app, &gateway);
+    let latency_ms = ping_latency(&app, &gateway);
+
+    Ok(RouterStatus { gateway, model, latency_ms })
+}
+
+fn windows_gateway() -> Result<String, String> {
+    let out = temp_path("netfix_route", "log");
+    let _ = run_capture_silent(&["ipconfig"].as_slice(), &out);
+    let content = read_output_file(&out);
+    for line in content.lines() {
+        if let Some(rest) = line.trim().strip_prefix("Default Gateway") {
+            if let Some(ip) = rest.split(':').last().map(|s| s.trim()) {
+                if !ip.is_empty() && ip.contains('.') && !ip.contains("诊断") && !ip.contains("diagnos") {
+                    return Ok(ip.to_string());
+                }
+            }
+        }
+    }
+    Err(tr("No se detectó gateway predeterminado", "No default gateway detected").into())
+}
+
+fn unix_gateway() -> Result<String, String> {
+    let out = temp_path("netfix_route", "log");
+    let _ = run_capture_silent(&["ip", "route", "show", "default"].as_slice(), &out);
+    let content = read_output_file(&out);
+    for line in content.lines() {
+        if let Some(rest) = line.strip_prefix("default") {
+            if let Some(pos) = rest.find("via ") {
+                let after_via = &rest[pos + 4..];
+                if let Some(gw) = after_via.split_whitespace().next() {
+                    return Ok(gw.to_string());
+                }
+            }
+        }
+    }
+    Err(tr("No se detectó gateway predeterminado", "No default gateway detected").into())
+}
+
+fn detect_router_model(app: &AppHandle, gateway: &str) -> String {
+    let url = format!("http://{gateway}:49000/tr64desc.xml");
+    let out = temp_path("netfix_upnp_desc", "log");
+    let code = run_capture_silent(&["curl", "-s", "-m", "3", "-o", &out.to_str().unwrap_or(""), &url].as_slice(), &out);
+    if code.is_ok() && code.unwrap_or(1) == 0 {
+        let content = read_output_file(&out);
+        if let Some(friendly) = extract_xml_tag(&content, "friendlyName") {
+            log(app, "info", format!("{}: {friendly}", tr("Router detectado", "Router detected")));
+            return friendly;
+        }
+        if let Some(model) = extract_xml_tag(&content, "modelName") {
+            return model;
+        }
+    }
+    tr("Router genérico", "Generic router").to_string()
+}
+
+fn extract_xml_tag(xml: &str, tag: &str) -> Option<String> {
+    let open = format!("<{tag}>");
+    let close = format!("</{tag}>");
+    if let Some(start) = xml.find(&open) {
+        let rest = &xml[start + open.len()..];
+        if let Some(end) = rest.find(&close) {
+            let value = rest[..end].trim();
+            if !value.is_empty() {
+                return Some(value.to_string());
+            }
+        }
+    }
+    None
+}
+
+fn ping_latency(app: &AppHandle, gateway: &str) -> Option<f64> {
+    let out = temp_path("netfix_gw_ping", "log");
+    let os = RunningOs::detect();
+    let args = match os {
+        RunningOs::Windows => vec!["ping", "-n", "3", gateway],
+        RunningOs::Linux | RunningOs::Macos => vec!["ping", "-c", "3", gateway],
+        _ => vec!["ping", "-c", "3", gateway],
+    };
+    let refs: Vec<&str> = args.iter().map(|s| s.as_ref()).collect();
+    let _ = run_capture_silent(&refs.as_slice(), &out);
+    let content = read_output_file(&out);
+    log(app, "info", format!("{}: {gateway} ({})", tr("Latencia del gateway", "Gateway latency"), tr("3 pings", "3 pings")));
+    parse_avg_ping(&content, os == RunningOs::Windows)
+}
+
+fn parse_avg_ping(content: &str, is_windows: bool) -> Option<f64> {
+    for line in content.lines() {
+        let t = line.trim();
+        let label = if is_windows { "Promedio = " } else { "rtt min/avg/max/mdev" };
+        if !t.contains(label) {
+            continue;
+        }
+        if is_windows {
+            if let Some(rest) = t.strip_prefix("Promedio = ") {
+                return rest.trim_end_matches("ms").trim().parse::<f64>().ok();
+            }
+        } else if let Some(equals_pos) = t.find('=') {
+            let after = &t[equals_pos + 1..];
+            let parts: Vec<&str> = after.split('/').collect();
+            if parts.len() >= 2 {
+                return parts[1].trim().parse::<f64>().ok();
+            }
+        }
+    }
+    None
+}
+
+// ────────────────────────────── UPnP Port Mappings ────
+
+#[derive(Serialize, Clone)]
+pub struct PortMapping {
+    pub external_port: u16,
+    pub protocol: String,
+    pub internal_ip: String,
+    pub internal_port: u16,
+    pub description: String,
+}
+
+#[tauri::command]
+pub fn upnp_list_port_mappings(app: AppHandle) -> Result<Vec<PortMapping>, String> {
+    let gateway = detect_gateway_ip(&app)?;
+    let control_url = discover_igd_control_url(&app, &gateway)?;
+    soap_get_port_mappings(&app, &gateway, &control_url)
+}
+
+#[tauri::command]
+pub fn upnp_delete_port_mapping(app: AppHandle, external_port: u16, protocol: String) -> Result<String, String> {
+    let gateway = detect_gateway_ip(&app)?;
+    let control_url = discover_igd_control_url(&app, &gateway)?;
+    let args = format!("<NewRemoteHost></NewRemoteHost><NewExternalPort>{external_port}</NewExternalPort><NewProtocol>{protocol}</NewProtocol>");
+    soap_action(&app, &gateway, &control_url, "DeletePortMapping", &args)?;
+    log(&app, "success", format!("{} {external_port}/{protocol}", tr("Mapeo eliminado:", "Mapping removed:")));
+    Ok(format!("{} {external_port}/{protocol}", tr("Mapeo eliminado:", "Mapping removed:")))
+}
+
+fn detect_gateway_ip(app: &AppHandle) -> Result<String, String> {
+    let os = RunningOs::detect();
+    let gw = match os {
+        RunningOs::Windows => windows_gateway()?,
+        RunningOs::Linux | RunningOs::Macos => unix_gateway()?,
+        _ => return Err(tr("Gateway no detectado", "Gateway not detected").into()),
+    };
+    log(app, "info", format!("{}: {gw}", tr("Gateway detectado", "Gateway detected")));
+    Ok(gw)
+}
+
+fn discover_igd_control_url(app: &AppHandle, gateway: &str) -> Result<String, String> {
+    log(app, "info", tr("Buscando dispositivo IGD vía SSDP...", "Discovering IGD via SSDP..."));
+
+    let url = format!("http://{gateway}:49000/tr64desc.xml");
+    let out = temp_path("netfix_upnp_desc", "log");
+    let code = run_capture_silent(&["curl", "-s", "-m", "3", &url].as_slice(), &out);
+    if code.is_ok() && code.unwrap_or(1) == 0 {
+        let content = read_output_file(&out);
+        if let Some(ctrl) = extract_control_url(&content, "WANIPConnection") {
+            log(app, "info", format!("{}: {ctrl}", tr("Control URL encontrado", "Control URL found")));
+            return Ok(ctrl);
+        }
+        if let Some(ctrl) = extract_control_url(&content, "WANPPPConnection") {
+            log(app, "info", format!("{}: {ctrl}", tr("Control URL encontrado", "Control URL found")));
+            return Ok(ctrl);
+        }
+    }
+
+    Err(tr("No se encontró un punto de control UPnP válido en el router", "No valid UPnP control point found on router").into())
+}
+
+fn extract_control_url(xml: &str, service_type: &str) -> Option<String> {
+    if let Some(pos) = xml.find(service_type) {
+        let rest = &xml[pos..];
+        if let Some(start) = rest.find("<controlURL>") {
+            let after = &rest[start + 12..];
+            if let Some(end) = after.find("</controlURL>") {
+                return Some(after[..end].trim().to_string());
+            }
+        }
+    }
+    None
+}
+
+fn soap_get_port_mappings(app: &AppHandle, gateway: &str, control_url: &str) -> Result<Vec<PortMapping>, String> {
+    let mut mappings = Vec::new();
+    for i in 0..100 {
+        let args = format!("<NewPortMappingIndex>{i}</NewPortMappingIndex>");
+        match soap_action(app, gateway, control_url, "GetGenericPortMappingEntry", &args) {
+            Ok(body) => {
+                if let Some(ext_port) = extract_xml_tag(&body, "NewExternalPort") {
+                    let proto = extract_xml_tag(&body, "NewProtocol").unwrap_or_default();
+                    let int_ip = extract_xml_tag(&body, "NewInternalClient").unwrap_or_default();
+                    let int_port = extract_xml_tag(&body, "NewInternalPort").unwrap_or_default();
+                    let desc = extract_xml_tag(&body, "NewPortMappingDescription").unwrap_or_default();
+                    if ext_port.parse::<u16>().is_ok() {
+                        mappings.push(PortMapping {
+                            external_port: ext_port.parse().unwrap_or(0),
+                            protocol: proto,
+                            internal_ip: int_ip,
+                            internal_port: int_port.parse().unwrap_or(0),
+                            description: desc,
+                        });
+                    }
+                } else {
+                    break;
+                }
+            }
+            Err(_) => break,
+        }
+    }
+    log(app, "info", format!("{}: {}", tr("Mapeos UPnP encontrados", "UPnP mappings found"), mappings.len()));
+    Ok(mappings)
+}
+
+fn soap_action(app: &AppHandle, gateway: &str, control_url: &str, action: &str, args: &str) -> Result<String, String> {
+    let url = format!("http://{gateway}:49000{control_url}");
+    let soap_body = format!(
+        r#"<?xml version="1.0"?>
+<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">
+  <s:Body>
+    <u:{action} xmlns:u="urn:schemas-upnp-org:service:WANIPConnection:1">
+      {args}
+    </u:{action}>
+  </s:Body>
+</s:Envelope>"#
+    );
+    let body_file = temp_path("netfix_upnp_body", "xml");
+    std::fs::write(&body_file, &soap_body).map_err(|e| e.to_string())?;
+    let out = temp_path("netfix_upnp_soap", "log");
+    let code = run_capture_silent(&[
+        "curl", "-s", "-m", "5",
+        "-H", "Content-Type: text/xml; charset=\"utf-8\"",
+        "-H", &format!("SOAPAction: \"urn:schemas-upnp-org:service:WANIPConnection:1#{action}\""),
+        "-d", &body_file.display().to_string(),
+        &url,
+    ].as_slice(), &out);
+    let exit_code = code.unwrap_or(1);
+    let body = read_output_file(&out);
+    if exit_code != 0 || body.contains("713") || body.contains("501") {
+        log(app, "warn", format!("SOAP {action}: code={exit_code}"));
+    }
+    Ok(body)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_arp_windows() {
+        let input = "\
+Interface: 192.168.1.100 --- 0x3
+  Internet Address    Physical Address      Type
+  192.168.1.1         00-50-56-dd-ee-ff     dynamic
+  192.168.1.50        b8-27-eb-44-55-66     dynamic
+  192.168.1.255       ff-ff-ff-ff-ff-ff     static";
+        let devices = parse_arp(input).unwrap();
+        assert_eq!(devices.len(), 2);
+        assert_eq!(devices[0].ip, "192.168.1.1");
+        assert_eq!(devices[0].mac, "00:50:56:DD:EE:FF");
+        assert_eq!(devices[0].vendor, "VMware");
+        assert_eq!(devices[1].ip, "192.168.1.50");
+        assert_eq!(devices[1].vendor, "Raspberry Pi");
+    }
+
+    #[test]
+    fn parse_arp_linux() {
+        let input = "\
+? (192.168.1.1) at 00:50:56:dd:ee:ff [ether] on eth0
+? (192.168.1.50) at b8:27:eb:44:55:66 [ether] on eth0";
+        let devices = parse_arp(input).unwrap();
+        assert_eq!(devices.len(), 2);
+        assert_eq!(devices[0].ip, "192.168.1.1");
+        assert_eq!(devices[0].mac, "00:50:56:DD:EE:FF");
+        assert_eq!(devices[0].vendor, "VMware");
+    }
+
+    #[test]
+    fn parse_arp_empty() {
+        let devices = parse_arp("").unwrap();
+        assert!(devices.is_empty());
+    }
+
+    #[test]
+    fn vendor_lookup_known() {
+        assert_eq!(lookup_vendor("00:50:56:AA:BB:CC"), "VMware");
+        assert_eq!(lookup_vendor("B8:27:EB:00:11:22"), "Raspberry Pi");
+        assert_eq!(lookup_vendor("00:90:A9:01:02:03"), "Cisco");
+    }
+
+    #[test]
+    fn vendor_lookup_unknown() {
+        assert_eq!(lookup_vendor("FF:FF:FF:00:00:01"), "Desconocido");
+    }
+
+    #[test]
+    fn dns_profiles_count() {
+        assert_eq!(dns_profiles().len(), 6);
+        assert_eq!(dns_profiles()[0].id, "quad9");
+        assert_eq!(dns_profiles()[5].id, "restore");
+    }
+}

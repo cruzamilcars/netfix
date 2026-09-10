@@ -24,6 +24,7 @@ import { renderMonitor, startMonitor, stopMonitor } from "./ui/monitor";
 import { flushDnsCache, loadBrowsers, renderHistoryList, exportHistoryCsv, showDnsCache } from "./ui/history";
 import { applyQos, clearQos } from "./ui/qos";
 import { checkUpdates, downloadUpdate } from "./ui/updates";
+import { scanDevices, checkRouterStatus, listUpnpMappings, initShield } from "./ui/shield";
 import {
   updateOfflineBanner, dismissOfflineBanner, trackWindowState, restoreWindowState, bindGlobalShortcuts,
 } from "./ui/window";
@@ -33,6 +34,7 @@ import {
 function switchLang(): void {
   setLang(getLang() === "es" ? "en" : "es");
   applyI18n();
+  ui.lang = getLang();
   void invoke("set_lang", { lang: getLang() });
   // Las cabeceras ordenables cachean su texto base: invalidar y repintar.
   document.querySelectorAll<HTMLElement>("#mon-head-row th[data-sort]").forEach((th) => {
@@ -44,6 +46,7 @@ function switchLang(): void {
 async function init(): Promise<void> {
   initLang();
   applyI18n();
+  ui.lang = getLang();
   void invoke("set_lang", { lang: getLang() });
   updateOfflineBanner(false);
   window.addEventListener("online", () => updateOfflineBanner(true));
@@ -184,6 +187,12 @@ $("#btn-history-csv").addEventListener("click", () => void exportHistoryCsv());
 // Prioridad
 $("#btn-qos-apply").addEventListener("click", () => void applyQos());
 $("#btn-qos-clear").addEventListener("click", () => void clearQos());
+
+// Escudo
+$("#btn-scan-devices").addEventListener("click", () => void scanDevices());
+$("#btn-router-status").addEventListener("click", () => void checkRouterStatus());
+$("#btn-upnp-list").addEventListener("click", () => void listUpnpMappings());
+void initShield();
 
 // Admin
 $("#btn-admin").addEventListener("click", () => {

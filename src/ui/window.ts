@@ -127,7 +127,7 @@ export function bindGlobalShortcuts(
     }
     if (e.shiftKey) return;
 
-    if (key >= "1" && key <= "5") {
+    if (key >= "1" && key <= "6") {
       e.preventDefault();
       onSwitchTab(switchTabOrder[Number(key) - 1]);
       return;

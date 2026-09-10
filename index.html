@@ -78,6 +78,7 @@
             <button data-tab="monitor" class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-monitor" id="tab-btn-monitor" data-i18n="nav.monitor">Monitor</button>
             <button data-tab="history" class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-history" id="tab-btn-history" data-i18n="nav.history">Historial</button>
             <button data-tab="qos" class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-qos" id="tab-btn-qos" data-i18n="nav.qos">Prioridad</button>
+            <button data-tab="shield" class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-shield" id="tab-btn-shield" data-i18n="nav.shield">Escudo</button>
           </nav>
         </div>
       </header>
@@ -285,6 +286,49 @@
             </div>
           </div>
         </section>
+
+        <section id="tab-shield" class="tab-panel hidden" role="tabpanel" aria-labelledby="tab-btn-shield">
+          <div class="grid gap-6 md:grid-cols-2 max-w-5xl">
+            <!-- Dispositivos -->
+            <div class="card">
+              <h2 class="card-title" data-i18n="card.shield.devices.title">Dispositivos en la red</h2>
+              <p class="card-desc" data-i18n="card.shield.devices.desc">Escanea la red local y muestra los dispositivos conectados con su dirección MAC y fabricante.</p>
+              <button id="btn-scan-devices" class="btn-primary mb-3" aria-label="Escanear dispositivos" data-i18n-aria="btn.shield_scan.aria"><span data-i18n="btn.shield_scan">Escanear</span></button>
+              <div id="shield-devices" class="rounded-lg border border-white/10 bg-black/20 p-3 text-sm min-h-[80px]">
+                <div class="text-subtle" data-i18n="escudo.no_scan">Pulsa Escanear para descubrir dispositivos.</div>
+              </div>
+            </div>
+
+            <!-- DNS -->
+            <div class="card">
+              <h2 class="card-title" data-i18n="card.shield.dns.title">Perfiles DNS</h2>
+              <p class="card-desc" data-i18n="card.shield.dns.desc">Cambia los servidores DNS del sistema. Elige un perfil predefinido o restaura DHCP.</p>
+              <div id="shield-dns" class="rounded-lg border border-white/10 bg-black/20 p-3 text-sm min-h-[80px]">
+                <div class="text-subtle" data-i18n="escudo.loading_dns">Cargando perfiles...</div>
+              </div>
+            </div>
+
+            <!-- Router -->
+            <div class="card">
+              <h2 class="card-title" data-i18n="card.shield.router.title">Estado del router</h2>
+              <p class="card-desc" data-i18n="card.shield.router.desc">Muestra el gateway, modelo del router y latencia de la conexión.</p>
+              <button id="btn-router-status" class="btn-primary mb-3" aria-label="Consultar router" data-i18n-aria="btn.shield_router.aria"><span data-i18n="btn.shield_router">Consultar</span></button>
+              <div id="shield-router" class="rounded-lg border border-white/10 bg-black/20 p-3 text-sm min-h-[80px]">
+                <div class="text-subtle" data-i18n="escudo.no_router">Pulsa Consultar para ver el estado del router.</div>
+              </div>
+            </div>
+
+            <!-- UPnP -->
+            <div class="card">
+              <h2 class="card-title" data-i18n="card.shield.upnp.title">Mapeos UPnP</h2>
+              <p class="card-desc" data-i18n="card.shield.upnp.desc">Lista los mapeos de puertos activos en el router (IGD) y permite eliminarlos.</p>
+              <button id="btn-upnp-list" class="btn-primary mb-3" aria-label="Listar mapeos UPnP" data-i18n-aria="btn.shield_upnp.aria"><span data-i18n="btn.shield_upnp">Listar</span></button>
+              <div id="shield-upnp" class="rounded-lg border border-white/10 bg-black/20 p-3 text-sm min-h-[80px]">
+                <div class="text-subtle" data-i18n="escudo.no_upnp">Pulsa Listar para ver los mapeos de puertos.</div>
+              </div>
+            </div>
+          </div>
+        </section>
       </main>
 
       <!-- Consola colapsable -->
@@ -342,7 +386,7 @@
           </button>
         </div>
         <div class="mt-4 space-y-1">
-          <div class="shortcut-row"><span data-i18n="sc.switch">Cambiar de pestaña</span><span class="shortcut-key"><kbd>Ctrl</kbd><span class="text-slate-500">+</span><kbd>1</kbd>–<kbd>5</kbd></span></div>
+          <div class="shortcut-row"><span data-i18n="sc.switch">Cambiar de pestaña</span><span class="shortcut-key"><kbd>Ctrl</kbd><span class="text-slate-500">+</span><kbd>1</kbd>–<kbd>6</kbd></span></div>
           <div class="shortcut-row"><span data-i18n="sc.clear">Limpiar consola</span><span class="shortcut-key"><kbd>Ctrl</kbd><span class="text-slate-500">+</span><kbd>L</kbd></span></div>
           <div class="shortcut-row"><span data-i18n="sc.copy">Copiar consola</span><span class="shortcut-key"><kbd>Ctrl</kbd><span class="text-slate-500">+</span><kbd>Shift</kbd><span class="text-slate-500">+</span><kbd>C</kbd></span></div>
           <div class="shortcut-row"><span data-i18n="sc.collapse">Colapsar/expandir consola</span><span class="shortcut-key"><kbd>Ctrl</kbd><span class="text-slate-500">+</span><kbd>`</kbd></span></div>

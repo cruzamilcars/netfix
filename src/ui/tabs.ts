@@ -1,7 +1,7 @@
 /** Pestañas: cambio con delegación de eventos (inmune a re-renders). */
 import type { TabId } from "../types";
 
-export const TAB_ORDER: TabId[] = ["actions", "diag", "monitor", "history", "qos"];
+export const TAB_ORDER: TabId[] = ["actions", "diag", "monitor", "history", "qos", "shield"];
 
 export function switchTab(tab: TabId): void {
   document.querySelectorAll<HTMLButtonElement>("[data-tab]").forEach((btn) => {

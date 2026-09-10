@@ -2,6 +2,18 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
+## [0.11.0] — 2026-09-08
+
+### Añadido
+- **Escudo de Red Local** (nueva pestaña, Ctrl+6):
+  - **Escaneo ARP**: `scan_devices` parsea `arp -a`/`arp -an` en Windows/Linux/macOS y muestra IP, MAC y fabricante. Lookup de ~100 OUIs embebidos (VMware, Intel, Raspberry Pi, TP-Link, Huawei, Cisco, MikroTik, Ubiquiti, etc.).
+  - **Perfiles DNS**: 6 perfiles predefinidos (Quad9, Cloudflare Family, Cloudflare, Google, OpenDNS, Restaurar DHCP) con aplicación vía `netsh` (Windows), `resolvectl` (Linux) o `networksetup` (macOS).
+  - **Estado del router**: gateway, modelo (vía UPnP `tr64desc.xml`) y latencia (3 pings al gateway).
+  - **UPnP IGD**: listado de mapeos de puertos activos vía SOAP y eliminación individual.
+  - **Tests Rust**: parseo ARP Windows/Linux, lookup MAC, perfiles DNS (6 tests nuevos; total 25).
+- **i18n completo** para la pestaña Escudo (claves `escudo.*`, `card.shield.*`, `btn.shield_*`).
+- **Atajos Ctrl+1-6** para 6 pestañas.
+
 ## [0.10.0] — 2026-09-08
 
 ### Añadido
