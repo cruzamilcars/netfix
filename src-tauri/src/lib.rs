@@ -1,6 +1,7 @@
 mod admin;
 mod diag;
 mod history;
+mod i18n;
 mod monitor;
 mod net_ops;
 mod qos;
@@ -11,6 +12,7 @@ use admin::{check_updates, download_latest_release, get_app_version, is_admin, r
 #[allow(unused_imports)]
 use diag::{dns_lookup, get_network_info, ping_host, trace_route};
 use history::{browser_history, delete_browser_history, get_browsers, get_dns_cache};
+use i18n::set_lang;
 use monitor::{kill_app, start_monitor, stop_monitor, MonitorState};
 use net_ops::{clear_dns_cache, get_os_info, net_action, save_export};
 use wifi::{get_wifi_info, get_wifi_password};
@@ -44,7 +46,8 @@ pub fn run() {
             browser_history,
             delete_browser_history,
             apply_priority,
-            clear_priority
+            clear_priority,
+            set_lang
         ]);
 
     // Una sola instancia: si ya está abierta, enfoca su ventana.

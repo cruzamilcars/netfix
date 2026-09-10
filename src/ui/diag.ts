@@ -1,0 +1,287 @@
+/** Diagnóstico: netinfo, Wi-Fi, ping/trace/nslookup, informe exportable. */
+import { invoke } from "@tauri-apps/api/core";
+import { debounce } from "../utils/async";
+import { isLocalHost } from "../utils/net";
+import { t, tf } from "../i18n";
+import type { NetworkInfo, PingResult, WifiInfo, WifiPassword } from "../types";
+import { $, getCached, setCache, deduped, ui } from "./dom";
+import { appendLog } from "./console";
+import { showToast } from "./toasts";
+import { showProgress, hideProgress, setBtnBusy } from "./feedback";
+
+export function cardRow(label: string, value: string): HTMLElement {
+  const row = document.createElement("div");
+  row.className = "flex items-start justify-between gap-3 rounded-lg bg-slate-900/50 px-3 py-2 text-xs";
+  const l = document.createElement("span");
+  l.className = "shrink-0 text-slate-500";
+  l.textContent = label;
+  const v = document.createElement("span");
+  v.className = "break-all text-right text-slate-200";
+  v.textContent = value;
+  row.append(l, v);
+  return row;
+}
+
+export function spinnerEl(): HTMLElement {
+  const s = document.createElement("span");
+  s.className = "spinner";
+  return s;
+}
+
+export function hostValue(id: string): string {
+  const v = $(id) as HTMLInputElement;
+  return v.value.trim();
+}
+
+export function diagAdd(section: string, body: string): void {
+  ui.diagReportLines.push(`── ${section} ──`, body, "");
+  (document.querySelector("#btn-export-diag") as HTMLButtonElement).disabled = false;
+}
+
+export async function exportDiagReport(): Promise<void> {
+  const stamp2 = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+  const contents = `NetFix — Informe de diagnóstico\nGenerado: ${new Date().toLocaleString("es-ES")}\n\n` + ui.diagReportLines.join("\n");
+  try {
+    await invoke("save_export", { filename: `netfix_diagnostico_${stamp2}.txt`, contents });
+    showToast("success", t("toast.diag_exported"));
+  } catch (err) {
+    appendLog("error", String(err));
+  }
+}
+
+export async function showNetInfo(): Promise<void> {
+  const box = $("#netinfo-out") as HTMLDivElement;
+
+  const cached = getCached<NetworkInfo>("netinfo");
+  if (cached) {
+    renderNetInfo(box, cached);
+    showToast("info", t("toast.net_cached"));
+    return;
+  }
+
+  box.innerHTML = "";
+  box.append(spinnerEl());
+  showProgress();
+  try {
+    const info = await deduped("netinfo", () => invoke<NetworkInfo>("get_network_info"));
+    setCache("netinfo", info);
+    renderNetInfo(box, info);
+  } catch (e) {
+    box.innerHTML = "";
+    box.append(cardRow(t("row.error"), String(e)));
+  } finally {
+    hideProgress();
+  }
+}
+
+function renderNetInfo(box: HTMLDivElement, info: NetworkInfo): void {
+  box.innerHTML = "";
+  let report = `OS: ${info.os}\n`;
+  if (info.interfaces.length === 0) {
+    box.append(cardRow(t("row.system"), info.os), cardRow(t("row.status"), t("row.no_iface")));
+    report += "Sin interfaces activas detectadas\n";
+    diagAdd("Estado de la red", report);
+    return;
+  }
+  for (const iface of info.interfaces) {
+    const h = document.createElement("div");
+    h.className = "text-xs font-semibold uppercase tracking-wide text-cyan-300";
+    h.textContent = iface.name;
+    box.append(h);
+    if (iface.mac) box.append(cardRow("MAC", iface.mac));
+    box.append(cardRow("IP", iface.ipv4.join(", ") || "—"));
+    box.append(cardRow("Gateway", iface.gateway.join(", ") || "—"));
+    box.append(cardRow("DNS", iface.dns.join(", ") || "—"));
+    report += `${iface.name}: IP=${iface.ipv4.join("/")} GW=${iface.gateway.join("/") || "—"} DNS=${iface.dns.join("/") || "—"}${iface.mac ? ` MAC=${iface.mac}` : ""}\n`;
+  }
+  diagAdd("Estado de la red", report);
+}
+
+export async function showWifiInfo(): Promise<void> {
+  const box = $("#wifi-out") as HTMLDivElement;
+
+  const cached = getCached<WifiInfo>("wifi");
+  if (cached) {
+    renderWifiInfo(box, cached);
+    showToast("info", t("toast.wifi_cached"));
+    return;
+  }
+
+  box.innerHTML = "";
+  box.append(spinnerEl());
+  showProgress();
+  try {
+    const w = await deduped("wifi", () => invoke<WifiInfo>("get_wifi_info"));
+    setCache("wifi", w);
+    renderWifiInfo(box, w);
+  } catch (e) {
+    box.innerHTML = "";
+    box.append(cardRow(t("row.error"), String(e)));
+  } finally {
+    hideProgress();
+  }
+}
+
+function renderWifiInfo(box: HTMLDivElement, w: WifiInfo): void {
+  box.innerHTML = "";
+  if (!w.connected) {
+    box.append(cardRow(t("row.status"), t("row.no_wifi")));
+    return;
+  }
+  box.append(cardRow(t("row.ssid"), w.ssid ?? "—"));
+  if (w.bssid) box.append(cardRow("BSSID", w.bssid));
+  if (w.signal_percent != null) box.append(cardRow(t("row.signal"), `${w.signal_percent}%`));
+  if (w.signal_dbm != null) box.append(cardRow(t("row.signal"), `${w.signal_dbm} dBm`));
+  box.append(cardRow(t("row.channel"), [w.channel, w.band].filter(Boolean).join(" · ") || "—"));
+  if (w.radio_type) box.append(cardRow("Radio", w.radio_type));
+  if (w.auth) box.append(cardRow(t("row.security"), w.auth));
+  if (w.rx_rate_mbps != null || w.tx_rate_mbps != null) box.append(cardRow(t("row.speed"), `${w.rx_rate_mbps ?? "?"} ↓ / ${w.tx_rate_mbps ?? "?"} ↑ Mbps`));
+  diagAdd(`Wi-Fi ${w.ssid ?? ""}`, `Señal: ${w.signal_percent != null ? w.signal_percent + "%" : w.signal_dbm + " dBm"} · Canal: ${w.channel ?? "—"} · ${w.band ?? ""} · ${w.radio_type ?? ""} · ${w.auth ?? ""}`);
+}
+
+export async function showWifiPassword(): Promise<void> {
+  const box = $("#wifi-password-out") as HTMLDivElement;
+  const btn = $("#btn-wifi-pwd") as HTMLButtonElement;
+  box.innerHTML = "";
+  box.append(spinnerEl());
+  setBtnBusy(btn, true);
+  try {
+    const res = await invoke<WifiPassword>("get_wifi_password");
+    box.innerHTML = "";
+    box.append(cardRow(t("row.ssid"), res.ssid));
+    if (res.password === null) {
+      box.append(cardRow(t("row.password"), t("row.open")));
+      appendLog("info", tf("log.wifi_open", { ssid: res.ssid }));
+      return;
+    }
+    const row = document.createElement("div");
+    row.className = "flex items-center gap-2 rounded-lg bg-slate-900/50 px-3 py-2 text-xs";
+    const label = document.createElement("span");
+    label.className = "shrink-0 text-slate-500";
+    label.textContent = t("row.password");
+    const pwdWrap = document.createElement("div");
+    pwdWrap.className = "flex flex-1 items-center justify-end gap-2";
+    const pwdEl = document.createElement("span");
+    pwdEl.className = "break-all font-mono text-slate-200";
+    pwdEl.textContent = "••••••••";
+    let revealed = false;
+    const toggle = document.createElement("button");
+    toggle.className = "rounded border border-slate-700 px-2 py-1 text-[11px] text-slate-300 hover:bg-slate-800 transition";
+    toggle.textContent = t("pwd.show");
+    toggle.addEventListener("click", () => {
+      revealed = !revealed;
+      pwdEl.textContent = revealed ? (res.password as string) : "••••••••";
+      toggle.textContent = revealed ? t("pwd.hide") : t("pwd.show");
+      if (revealed) appendLog("warn", t("log.wifi_pwd_shown"));
+    });
+    const copy = document.createElement("button");
+    copy.className = "rounded bg-cyan-600 px-2 py-1 text-[11px] font-medium text-white hover:bg-cyan-500 transition";
+    copy.textContent = t("btn.copy");
+    copy.addEventListener("click", () => {
+      void (async () => {
+        const pwd = res.password as string;
+        try {
+          await navigator.clipboard.writeText(pwd);
+          appendLog("success", tf("log.wifi_pwd_copied", { ssid: res.ssid }));
+          showToast("success", t("toast.pwd_copied"));
+          copy.textContent = t("pwd.copied");
+          setTimeout(() => (copy.textContent = t("btn.copy")), 1500);
+        } catch {
+          const ta = document.createElement("textarea");
+          ta.value = pwd;
+          ta.style.position = "fixed";
+          ta.style.opacity = "0";
+          document.body.appendChild(ta);
+          ta.select();
+          try {
+            document.execCommand("copy");
+            appendLog("success", tf("log.wifi_pwd_copied", { ssid: res.ssid }));
+            showToast("success", t("toast.pwd_copied"));
+          } catch {
+            appendLog("error", t("log.wifi_pwd_copy_fail"));
+            showToast("error", t("toast.copy_fail"));
+          }
+          ta.remove();
+        }
+      })();
+    });
+    pwdWrap.append(pwdEl, toggle, copy);
+    row.append(label, pwdWrap);
+    box.append(row);
+    appendLog("success", tf("log.wifi_pwd_ok", { ssid: res.ssid }));
+  } catch (e) {
+    box.innerHTML = "";
+    const msg = String(e);
+    box.append(cardRow(t("row.error"), msg));
+    appendLog("error", msg);
+  } finally {
+    setBtnBusy(btn, false);
+  }
+}
+
+export const doPing = debounce(async function doPingInner(): Promise<void> {
+  const btn = $("#btn-ping") as HTMLButtonElement;
+  const box = $("#ping-out") as HTMLDivElement;
+  const host = hostValue("#in-ping-host");
+  if (!navigator.onLine && !isLocalHost(host)) {
+    appendLog("warn", tf("log.needs_net", { what: tf("log.needs_net_ping", { host }) }));
+  }
+  setBtnBusy(btn, true);
+  box.innerHTML = "";
+  box.append(spinnerEl());
+  try {
+    const r = await invoke<PingResult>("ping_host", { host });
+    box.innerHTML = "";
+    const received = r.packets_received ?? 0;
+    box.append(cardRow(t("row.received"), `${received} / 4`));
+    if (r.avg_ms != null) box.append(cardRow(t("row.avg"), `${r.avg_ms.toFixed(1)} ms`));
+    if (received === 0) {
+      const noNet = !navigator.onLine && !isLocalHost(host);
+      box.append(cardRow(t("row.status"), noNet ? t("row.no_reply_offline") : t("row.no_reply")));
+    }
+    diagAdd(`Ping ${host}`, `Recibidos: ${received}/4${r.avg_ms != null ? ` · Latencia media: ${r.avg_ms.toFixed(1)} ms` : ""}`);
+  } catch (e) {
+    box.innerHTML = "";
+    box.append(cardRow(t("row.error"), String(e)));
+    diagAdd(`Ping ${host}`, `Error: ${e}`);
+  } finally {
+    setBtnBusy(btn, false);
+  }
+}, 300);
+
+export const doTrace = debounce(async function doTraceInner(): Promise<void> {
+  const btn = $("#btn-trace") as HTMLButtonElement;
+  const host = hostValue("#in-trace-host");
+  if (!navigator.onLine && !isLocalHost(host)) {
+    appendLog("warn", tf("log.needs_net", { what: tf("log.needs_net_trace", { host }) }));
+  }
+  setBtnBusy(btn, true);
+  try {
+    await invoke("trace_route", { host });
+    appendLog("success", t("log.trace_done"));
+  } catch (e) {
+    const msg = String(e);
+    if (!navigator.onLine && !isLocalHost(host) && !msg.toLowerCase().includes("sin conexión")) {
+      appendLog("warn", t("log.trace_offline_hint"));
+    }
+    appendLog("error", msg);
+  } finally {
+    setBtnBusy(btn, false);
+  }
+}, 300);
+
+export const doNslookup = debounce(async function doNslookupInner(): Promise<void> {
+  const btn = $("#btn-nslookup") as HTMLButtonElement;
+  const host = hostValue("#in-nslookup-host");
+  if (!navigator.onLine && !isLocalHost(host)) {
+    appendLog("warn", tf("log.needs_net", { what: tf("log.needs_net_dns", { host }) }));
+  }
+  setBtnBusy(btn, true);
+  try {
+    await invoke("dns_lookup", { host });
+  } catch (e) {
+    appendLog("error", String(e));
+  } finally {
+    setBtnBusy(btn, false);
+  }
+}, 300);

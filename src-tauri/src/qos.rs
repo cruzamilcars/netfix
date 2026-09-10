@@ -12,6 +12,7 @@ use std::path::PathBuf;
 
 use tauri::AppHandle;
 
+use crate::i18n::tr;
 use crate::net_ops::{
     finish_capture, log, read_output_file, spawn_capture, temp_path, RunningOs,
 };
@@ -28,11 +29,13 @@ pub struct QosResult {
 fn validate_proc_name(name: &str) -> Result<String, String> {
     let trimmed = name.trim();
     if trimmed.is_empty() {
-        return Err("Indica el nombre del ejecutable (p. ej. chrome, spotify, game).".into());
+        return Err(tr("Indica el nombre del ejecutable (p. ej. chrome, spotify, game).", "Enter the executable name (e.g. chrome, spotify, game).").into());
     }
     if trimmed.len() > 64 || !trimmed.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '_' || c == '-') {
         return Err(format!(
-            "Nombre de proceso inválido: «{trimmed}». Usa solo letras, números, punto, guion o guion bajo."
+            "{}",
+            tr(&format!("Nombre de proceso inválido: «{trimmed}». Usa solo letras, números, punto, guion o guion bajo."),
+               &format!("Invalid process name: «{trimmed}». Use only letters, numbers, period, hyphen or underscore."))
         ));
     }
     Ok(trimmed.to_string())
@@ -171,7 +174,7 @@ pub fn apply_priority(app: AppHandle, process_name: String) -> Result<QosResult,
 
     match os {
         RunningOs::Windows => {
-            log(&app, "info", "Se necesita permiso de administrador para la política QoS (DSCP 46).");
+            log(&app, "info", tr("Se necesita permiso de administrador para la política QoS (DSCP 46).", "Administrator permission needed for QoS policy (DSCP 46)."));
             let script = windows_apply_script(&proc_name);
             let ps = write_ps1(&script)?;
             let mut full: Vec<String> = ps_base();
@@ -192,20 +195,22 @@ pub fn apply_priority(app: AppHandle, process_name: String) -> Result<QosResult,
             }
             if code != 0 {
                 return Err(format!(
-                    "La política QoS no se pudo aplicar (código {code}). ¿Rechazaste el aviso de administrador?"
+                    "{}",
+                    tr(&format!("La política QoS no se pudo aplicar (código {code}). ¿Rechazaste el aviso de administrador?"),
+                       &format!("QoS policy could not be applied (code {code}). Did you decline the admin prompt?"))
                 ));
             }
-            log(&app, "success", format!("Política DSCP 46 aplicada a {proc_name}.exe."));
+            log(&app, "success", format!("{} {proc_name}.exe.", tr("Política DSCP 46 aplicada a", "DSCP 46 policy applied to")));
             Ok(QosResult {
                 os: "Windows".into(),
-                message: "Prioridad aplicada: el tráfico de este programa se marcará como DSCP 46 (voice/video).\n\
-                          Nota: requiere reiniciar la aplicación (y que el router/hotspot respete DSCP) para surtir efecto pleno."
+                message: tr("Prioridad aplicada: el tráfico de este programa se marcará como DSCP 46 (voice/video).\nNota: requiere reiniciar la aplicación (y que el router/hotspot respete DSCP) para surtir efecto pleno.",
+                    "Priority applied: this program's traffic will be marked as DSCP 46 (voice/video).\nNote: you need to restart the app (and the router/hotspot must respect DSCP) for full effect.")
                     .into(),
                 needs_restart: true,
             })
         }
         RunningOs::Linux => {
-            log(&app, "info", "Se necesita pkexec para configurar el qdisc tc.");
+            log(&app, "info", tr("Se necesita pkexec para configurar el qdisc tc.", "pkexec is needed to configure the tc qdisc."));
             let script = linux_apply_script(&proc_name);
             let sh = temp_path("netfix_qos_linux", "sh");
             fs::write(&sh, script).map_err(|e| e.to_string())?;
@@ -225,23 +230,25 @@ pub fn apply_priority(app: AppHandle, process_name: String) -> Result<QosResult,
             }
             if code != 0 {
                 return Err(format!(
-                    "pkexec falló (código {code}). ¿Rechazaste el diálogo de administrador?"
+                    "{}",
+                    tr(&format!("pkexec falló (código {code}). ¿Rechazaste el diálogo de administrador?"),
+                       &format!("pkexec failed (code {code}). Did you decline the admin dialog?"))
                 ));
             }
             Ok(QosResult {
                 os: "Linux".into(),
-                message: "QoS aplicado con HTB (clase alta 1:10 / baja 1:30), ajustado a la velocidad real del enlace.\n\
-                          Experimental: en cgroup v1 clasifica por proceso (net_cls); en cgroup v2 (Ubuntu 22.04+/Fedora por defecto) solo se aplica el qdisc base sin clasificación por proceso. Verifica con 'tc -s qdisc show'."
+                message: tr("QoS aplicado con HTB (clase alta 1:10 / baja 1:30), ajustado a la velocidad real del enlace.\nExperimental: en cgroup v1 clasifica por proceso (net_cls); en cgroup v2 (Ubuntu 22.04+/Fedora por defecto) solo se aplica el qdisc base sin clasificación por proceso. Verifica con 'tc -s qdisc show'.",
+                    "QoS applied with HTB (high class 1:10 / low 1:30), tuned to actual link speed.\nExperimental: cgroup v1 classifies by process (net_cls); cgroup v2 (Ubuntu 22.04+/Fedora default) only applies the base qdisc without per-process classification. Verify with 'tc -s qdisc show'.")
                     .into(),
                 needs_restart: false,
             })
         }
         RunningOs::Macos => Err(
-            "macOS no permite priorizar tráfico por aplicación de forma nativa sin herramientas de terceros.\n\
-             Alternativa: usa una policy service (pf) para marcar DSCP a nivel de red, o prioriza en el router."
+            tr("macOS no permite priorizar tráfico por aplicación de forma nativa sin herramientas de terceros.\nAlternativa: usa una policy service (pf) para marcar DSCP a nivel de red, o prioriza en el router.",
+               "macOS does not allow per-application traffic prioritization natively without third-party tools.\nAlternative: use a policy service (pf) to mark DSCP at the network level, or prioritize on the router.")
                 .into(),
         ),
-        RunningOs::Other => Err("Sistema operativo no soportado".into()),
+        RunningOs::Other => Err(tr("Sistema operativo no soportado", "Unsupported operating system").into()),
     }
 }
 
@@ -251,7 +258,7 @@ pub fn clear_priority(app: AppHandle, process_name: String) -> Result<QosResult,
     let os = RunningOs::detect();
     match os {
         RunningOs::Windows => {
-            log(&app, "info", "Se necesita permiso de administrador para eliminar la política QoS.");
+            log(&app, "info", tr("Se necesita permiso de administrador para eliminar la política QoS.", "Administrator permission needed to remove the QoS policy."));
             let script = windows_clear_script(&proc_name);
             let ps = write_ps1(&script)?;
             let mut full: Vec<String> = ps_base();
@@ -272,18 +279,21 @@ pub fn clear_priority(app: AppHandle, process_name: String) -> Result<QosResult,
             }
             if code != 0 {
                 return Err(format!(
-                    "No se pudo eliminar la política (código {code}). ¿Rechazaste el aviso de administrador?"
+                    "{}",
+                    tr(&format!("No se pudo eliminar la política (código {code}). ¿Rechazaste el aviso de administrador?"),
+                       &format!("Could not remove policy (code {code}). Did you decline the admin prompt?"))
                 ));
             }
-            log(&app, "success", format!("Política QoS de {proc_name} eliminada."));
+            log(&app, "success", format!("{} {proc_name}.", tr("Política QoS de", "QoS policy for") ));
             Ok(QosResult {
                 os: "Windows".into(),
-                message: "Prioridad eliminada para este programa. Reinicia la aplicación para normalizar su tráfico.".into(),
+                message: tr("Prioridad eliminada para este programa. Reinicia la aplicación para normalizar su tráfico.",
+                    "Priority removed for this program. Restart the app to normalize its traffic.").into(),
                 needs_restart: true,
             })
         }
         RunningOs::Linux => {
-            log(&app, "info", "Se necesita pkexec para eliminar el qdisc tc.");
+            log(&app, "info", tr("Se necesita pkexec para eliminar el qdisc tc.", "pkexec is needed to remove the tc qdisc."));
             let script = linux_clear_script();
             let sh = temp_path("netfix_qos_clear_linux", "sh");
             fs::write(&sh, script).map_err(|e| e.to_string())?;
@@ -302,16 +312,17 @@ pub fn clear_priority(app: AppHandle, process_name: String) -> Result<QosResult,
                 }
             }
             if code != 0 {
-                return Err(format!("pkexec falló (código {code})."));
+                return Err(format!("{}", tr(&format!("pkexec falló (código {code})."), &format!("pkexec failed (code {code})."))));
             }
             Ok(QosResult {
                 os: "Linux".into(),
-                message: "QoS eliminado: se restauró el qdisc por defecto en la interfaz.".into(),
+                message: tr("QoS eliminado: se restauró el qdisc por defecto en la interfaz.",
+                    "QoS removed: the default qdisc has been restored on the interface.").into(),
                 needs_restart: false,
             })
         }
-        RunningOs::Macos => Err("macOS no tiene política QoS por aplicación que eliminar.".into()),
-        RunningOs::Other => Err("Sistema operativo no soportado".into()),
+        RunningOs::Macos => Err(tr("macOS no tiene política QoS por aplicación que eliminar.", "macOS has no per-application QoS policy to remove.").into()),
+        RunningOs::Other => Err(tr("Sistema operativo no soportado", "Unsupported operating system").into()),
     }
 }
 

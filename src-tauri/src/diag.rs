@@ -9,6 +9,7 @@ use std::thread;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
+use crate::i18n::tr;
 use crate::net_ops::{RunningOs, temp_path, read_output_file, run_capture_silent};
 
 const TRACE_TIMEOUT_SECS: u64 = 180;
@@ -534,15 +535,16 @@ pub fn trace_route(app: AppHandle, host: String) -> Result<String, String> {
                     host.clone(),
                 ]
             } else if bin_exists("tracepath") {
-                log(&app, "warn", "traceroute no encontrado; usando tracepath.");
+                log(&app, "warn", tr("traceroute no encontrado; usando tracepath.", "traceroute not found; using tracepath."));
                 vec!["tracepath".into(), "-n".into(), host.clone()]
             } else {
                 return Err(
-                    "Ni traceroute ni tracepath están instalados. Instala iputils-tracepath o traceroute.".into(),
+                    tr("Ni traceroute ni tracepath están instalados. Instala iputils-tracepath o traceroute.",
+                       "Neither traceroute nor tracepath is installed. Install iputils-tracepath or traceroute.").into(),
                 );
             }
         }
-        RunningOs::Other => return Err("Sistema operativo no soportado".into()),
+        RunningOs::Other => return Err(tr("Sistema operativo no soportado", "Unsupported operating system").into()),
     };
 
     log(&app, "cmd", format!("> {}", parts.join(" ")));
@@ -595,15 +597,16 @@ pub fn trace_route(app: AppHandle, host: String) -> Result<String, String> {
 
     match status {
         Some(code) => {
-            log(
-                &app,
-                "info",
-                format!("Traceroute finalizado (código {code})."),
-            );
-            Ok(format!("Traceroute completado con código {code}"))
+                log(
+                    &app,
+                    "info",
+                    format!("{} (código {code})", tr("Traceroute finalizado", "Traceroute finished")),
+                );
+                Ok(format!("{} {code}", tr("Traceroute completado con código", "Traceroute completed with code")))
         }
         None => Err(format!(
-            "Traceroute agotó el tiempo límite ({TRACE_TIMEOUT_SECS} s)."
+            "{}", tr(&format!("Traceroute agotó el tiempo límite ({TRACE_TIMEOUT_SECS} s)."),
+                      &format!("Traceroute timed out ({TRACE_TIMEOUT_SECS} s)."))
         )),
     }
 }
@@ -621,14 +624,14 @@ pub fn dns_lookup(app: AppHandle, host: String) -> Result<String, String> {
             if bin_exists("nslookup") {
                 vec!["nslookup".into(), host.clone()]
             } else if bin_exists("host") {
-                log(&app, "warn", "nslookup no encontrado; usando host.");
+                log(&app, "warn", tr("nslookup no encontrado; usando host.", "nslookup not found; using host."));
                 vec!["host".into(), host.clone()]
             } else {
-                log(&app, "warn", "nslookup/host no encontrados; usando getent.");
+                log(&app, "warn", tr("nslookup/host no encontrados; usando getent.", "nslookup/host not found; using getent."));
                 vec!["getent".into(), "hosts".into(), host.clone()]
             }
         }
-        RunningOs::Other => return Err("Sistema operativo no soportado".into()),
+        RunningOs::Other => return Err(tr("Sistema operativo no soportado", "Unsupported operating system").into()),
     };
     let refs: Vec<&str> = parts.iter().map(|s| s.as_str()).collect();
     let out = temp_path("netfix_nslookup", "log");

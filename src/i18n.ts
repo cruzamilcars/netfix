@@ -261,6 +261,67 @@ const STRINGS = {
   ],
   "banner.done_ok": ["Operación completada con éxito.", "Operation completed successfully."],
   "banner.done_err": ["La operación terminó con errores. Revisa la consola.", "The operation finished with errors. Check the console."],
+  // ── Consola de logs (interpolación con {var} vía tf()) ──
+  "log.ready": ["NetFix listo. Selecciona una pestaña para comenzar.", "NetFix ready. Pick a tab to get started."],
+  "log.ready_offline": [
+    "NetFix listo (modo sin conexión). Las acciones de reparación funcionan sin internet.",
+    "NetFix ready (offline mode). Repair actions work without internet.",
+  ],
+  "log.browsers_fail": ["No se pudo cargar el historial de navegadores.", "Could not load browser history."],
+  "log.offline_detected": [
+    "Sin conexión a internet detectada — las herramientas de reparación locales siguen disponibles. Ping/Traceroute/NSLookup y actualizaciones requieren internet.",
+    "No internet connection detected — local repair tools remain available. Ping/Traceroute/NSLookup and updates require internet.",
+  ],
+  "log.online_restored": ["Conexión a internet restablecida.", "Internet connection restored."],
+  "log.run_separator": ["────────────────────────────────────────", "────────────────────────────────────────"],
+  "log.done_steps": [
+    "Completado: {steps} paso(s) OK en {secs} s.",
+    "Completed: {steps} step(s) OK in {secs} s.",
+  ],
+  "log.done_partial": [
+    "{ok} paso(s) OK, {failed} con error. Revisa la consola.",
+    "{ok} step(s) OK, {failed} failed. Check the console.",
+  ],
+  "log.invoke_error": ["Error interno al invocar la operación: {err}", "Internal error invoking the operation: {err}"],
+  "log.needs_proc": ["Indica el nombre del proceso primero.", "Enter the process name first."],
+  "log.qos_restart": ["Reinicia la aplicación marcada para que el cambio surta efecto.", "Restart the marked app for the change to take effect."],
+  "log.dns_flushed": ["Caché DNS limpiada.", "DNS cache flushed."],
+  "log.dns_flush_fail": ["Falló al limpiar la caché DNS.", "Failed to flush the DNS cache."],
+  "log.proc_killed": ["Proceso {name} (PID {pid}) terminado.", "Process {name} (PID {pid}) terminated."],
+  "log.trace_done": ["Traceroute finalizado.", "Traceroute finished."],
+  "log.trace_offline_hint": [
+    "Parece que no hay conexión. Las herramientas de reparación locales siguen disponibles.",
+    "Looks like there's no connection. Local repair tools remain available.",
+  ],
+  "log.needs_net": [
+    "Sin conexión a internet — {what} requiere internet.",
+    "No internet connection — {what} requires internet.",
+  ],
+  "log.needs_net_ping": ["el ping a \"{host}\"", "pinging \"{host}\""],
+  "log.needs_net_trace": ["el traceroute a \"{host}\"", "tracerouting \"{host}\""],
+  "log.needs_net_dns": ["la consulta DNS de \"{host}\"", "the DNS lookup for \"{host}\""],
+  "log.needs_net_check": ["la búsqueda de actualizaciones", "checking for updates"],
+  "log.needs_net_dl": ["la descarga", "the download"],
+  "log.gh_unreachable": ["Sin conexión a internet — no se pudo contactar con GitHub.", "No internet — could not reach GitHub."],
+  "log.updates_searching": ["Buscando actualizaciones en GitHub Releases…", "Checking GitHub Releases for updates…"],
+  "log.update_avail": [
+    "Actualización disponible: {latest} (tienes {current}) — descarga en {url}",
+    "Update available: {latest} (you have {current}) — download at {url}",
+  ],
+  "log.up_to_date": ["Estás en la última versión ({current}).", "You're on the latest version ({current})."],
+  "log.dl_ok": ["Actualización descargada: {path}", "Update downloaded: {path}"],
+  "log.wifi_open": ["Wi-Fi \"{ssid}\" es una red abierta (sin contraseña).", "Wi-Fi \"{ssid}\" is an open network (no password)."],
+  "log.wifi_pwd_shown": [
+    "Contraseña Wi-Fi revelada en pantalla — no la compartas en capturas.",
+    "Wi-Fi password shown on screen — don't share it in screenshots.",
+  ],
+  "log.wifi_pwd_ok": ["Contraseña de \"{ssid}\" obtenida (oculta por defecto).", "Password for \"{ssid}\" retrieved (hidden by default)."],
+  "log.wifi_pwd_copied": ["Contraseña de \"{ssid}\" copiada al portapapeles.", "Password for \"{ssid}\" copied to clipboard."],
+  "log.wifi_pwd_copy_fail": ["No se pudo copiar la contraseña.", "Could not copy the password."],
+  "log.copy_ok": ["Consola copiada al portapapeles.", "Console copied to clipboard."],
+  "log.copy_fail": ["No se pudo copiar la consola.", "Could not copy the console."],
+  "log.console_cleared": ["Consola limpiada.", "Console cleared."],
+  "log.history_deleted": ["Historial eliminado. Los navegadores lo recrearán al cerrar.", "History deleted. Browsers will recreate it on close."],
 } as const;
 
 export type I18nKey = keyof typeof STRINGS;
@@ -303,6 +364,12 @@ export function setLang(lang: Lang): Lang {
 
 export function t(key: I18nKey): string {
   return STRINGS[key][current === "es" ? 0 : 1];
+}
+
+/** t() con interpolación: tf("log.proc_killed", { name: "x", pid: 1 }). */
+export function tf(key: I18nKey, vars: Record<string, string | number>): string {
+  return t(key).replace(/\{(\w+)\}/g, (m, v: string) =>
+    Object.prototype.hasOwnProperty.call(vars, v) ? String(vars[v]) : m);
 }
 
 /** Apply current language to all static [data-i18n*] nodes. */

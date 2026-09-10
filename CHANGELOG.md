@@ -2,6 +2,18 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
+## [0.10.0] — 2026-09-08
+
+### Añadido
+- **i18n completo ES/EN** (F1 deuda técnica — separación de concerns):
+  - **Frontend logs traducidos**: todos los `appendLog()` en los 13 módulos `src/ui/*` ahora usan `t()`/`tf()` de `src/i18n.ts`; ~40 claves `log.*` nuevas en el diccionario.
+  - **Backend Rust traducido** (`src-tauri/src/i18n.rs`): estado de idioma global (`AtomicU8`), comando `set_lang` invocado desde el frontend al iniciar y al cambiar idioma; ~50 mensajes en `qos.rs`, `monitor.rs`, `diag.rs`, `admin.rs`, `net_ops.rs` ahora usan `tr()` para mostrar el texto correcto en el idioma seleccionado.
+  - **Separación de concerns**: `main.ts` de 1416 a 218 líneas; 13 módulos en `src/ui/` con responsabilidad única (`dom`, `console`, `toasts`, `feedback`, `tabs`, `modal`, `actions`, `diag`, `monitor`, `history`, `qos`, `updates`, `window`).
+  - **Paridad de claves**: test `src/i18n.test.ts` valida que cada clave exista en ES y EN.
+
+### Corregido
+- Imports no usados (`tf` en `main.ts`, `history.ts`) limpiados tras la migración.
+
 ## [0.9.0] — 2026-09-07
 
 ### Añadido

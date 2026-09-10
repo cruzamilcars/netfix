@@ -18,6 +18,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter};
 
+use crate::i18n::tr;
+
 /// Límite de espera para cada comando (segundos).
 const CMD_TIMEOUT_SECS: u64 = 120;
 
@@ -721,7 +723,7 @@ pub fn net_action(app: AppHandle, action: Action) -> Result<Summary, String> {
 
 #[tauri::command]
 pub fn clear_dns_cache(app: AppHandle) -> Result<Summary, String> {
-    log(&app, "info", "=== Limpiar caché DNS ===");
+    log(&app, "info", format!("=== {} ===", tr("Limpiar caché DNS", "Flush DNS cache")));
     run_action(&app, Action::FlushDns)
 }
 
@@ -748,6 +750,6 @@ pub fn save_export(app: AppHandle, filename: String, contents: String) -> Result
     let dest = dir.join(&safe);
     fs::write(&dest, &contents).map_err(|e| format!("No se pudo escribir el archivo: {e}"))?;
     let shown = dest.display().to_string();
-    log(&app, "success", format!("Exportado a {shown}"));
+    log(&app, "success", format!("{}: {shown}", tr("Exportado", "Exported")));
     Ok(shown)
 }

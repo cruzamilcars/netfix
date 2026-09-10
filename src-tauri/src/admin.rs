@@ -3,6 +3,7 @@
 use serde::Serialize;
 use tauri::AppHandle;
 
+use crate::i18n::tr;
 use crate::net_ops::{log, spawn_capture, read_output_file, run_capture_silent, temp_path};
 
 /// ¿El proceso actual tiene privilegios de administrador/root?
@@ -65,14 +66,14 @@ pub fn relaunch_as_admin(app: AppHandle) -> Result<(), String> {
         // El script PS espera 800 ms antes de lanzar la nueva instancia:
         // salimos antes para liberar el lock de instancia única.
         drop(child);
-        log(&app, "info", "NetFix se reiniciará con permisos de administrador…");
+        log(&app, "info", tr("NetFix se reiniciará con permisos de administrador…", "NetFix will restart with administrator permissions…"));
         std::thread::sleep(std::time::Duration::from_millis(300));
         std::process::exit(0);
     }
     #[cfg(not(windows))]
     {
         let _ = app;
-        Err("El relanzamiento elevado solo está disponible en Windows.".into())
+        Err(tr("El relanzamiento elevado solo está disponible en Windows.", "Elevated relaunch is only available on Windows.").into())
     }
 }
 
@@ -106,9 +107,16 @@ fn is_newer(latest: &str, current: &str) -> bool {
 }
 
 const OFFLINE_HINT: &str = " Las herramientas de reparación locales (Renovar IP, Limpiar DNS, Reseteo Profundo) siguen disponibles sin internet.";
+const OFFLINE_HINT_EN: &str = " Local repair tools (Renew IP, Flush DNS, Deep Reset) are still available offline.";
 
-fn offline_err(msg: &str) -> String {
-    format!("{msg}{OFFLINE_HINT}")
+fn offline_err(msg_es: &str, msg_en: &str) -> String {
+    let hint_es = OFFLINE_HINT;
+    let hint_en = OFFLINE_HINT_EN;
+    if crate::i18n::is_en() {
+        format!("{}{}", msg_en, hint_en)
+    } else {
+        format!("{}{}", msg_es, hint_es)
+    }
 }
 
 /// Comprueba la última release en GitHub. Solo se ejecuta cuando el usuario
@@ -132,18 +140,18 @@ pub fn check_updates() -> Result<UpdateInfo, String> {
         &out,
     );
     if code.is_err() {
-        return Err(offline_err("Sin conexión a internet — no se pudo consultar GitHub Releases."));
+        return Err(offline_err("Sin conexión a internet — no se pudo consultar GitHub Releases.", "No internet connection — could not check GitHub Releases."));
     }
     if let Ok(c) = code {
         if c != 0 {
             let content = read_output_file(&out);
             // curl exit 6 = couldn't resolve host, 7 = connect failed, 28 = timeout => offline
             if content.is_empty() {
-                return Err(offline_err(&format!("Sin conexión a internet — GitHub no respondió (código {c}).")));
+                return Err(offline_err(&format!("Sin conexión a internet — GitHub no respondió (código {c})."), &format!("No internet connection — GitHub did not respond (code {c}).")));
             }
             // Si hay contenido pero no es JSON válido, también puede ser portal cautivo/offline
             if !content.trim_start().starts_with('{') {
-                return Err(offline_err("Sin conexión a internet o respuesta inválida de GitHub."));
+                return Err(offline_err("Sin conexión a internet o respuesta inválida de GitHub.", "No internet connection or invalid GitHub response."));
             }
             // Re-crea out para el parseo posterior
             let _ = std::fs::write(&out, &content);
@@ -151,14 +159,14 @@ pub fn check_updates() -> Result<UpdateInfo, String> {
     }
     let content = read_output_file(&out);
     if content.trim().is_empty() {
-        return Err(offline_err("Sin conexión a internet — GitHub devolvió una respuesta vacía."));
+        return Err(offline_err("Sin conexión a internet — GitHub devolvió una respuesta vacía.", "No internet connection — GitHub returned an empty response."));
     }
     let v: serde_json::Value =
-        serde_json::from_str(&content).map_err(|_| offline_err("Sin conexión a internet o respuesta inválida de GitHub."))?;
+        serde_json::from_str(&content).map_err(|_| offline_err("Sin conexión a internet o respuesta inválida de GitHub.", "No internet connection or invalid GitHub response."))?;
     let latest = v
         .get("tag_name")
         .and_then(|t| t.as_str())
-        .ok_or_else(|| offline_err("La respuesta de GitHub no incluye tag_name."))?
+        .ok_or_else(|| offline_err("La respuesta de GitHub no incluye tag_name.", "GitHub response does not include tag_name."))?
         .to_string();
     let url = v
         .get("html_url")
@@ -199,7 +207,7 @@ fn pick_asset<'a>(names: Vec<&'a str>, os: &str) -> Option<String> {
 fn downloads_dir() -> Result<std::path::PathBuf, String> {
     let home = std::env::var("USERPROFILE")
         .or_else(|_| std::env::var("HOME"))
-        .map_err(|_| "No se pudo determinar la carpeta del usuario".to_string())?;
+        .map_err(|_| tr("No se pudo determinar la carpeta del usuario", "Could not determine user folder").to_string())?;
     let dl = std::path::PathBuf::from(&home).join("Downloads");
     Ok(if dl.exists() { dl } else { PathBuf::from(home) })
 }
@@ -213,12 +221,13 @@ pub fn download_latest_release(app: AppHandle) -> Result<String, String> {
     let os_key = match crate::net_ops::RunningOs::detect() {
         crate::net_ops::RunningOs::Windows => "windows",
         crate::net_ops::RunningOs::Linux => "linux",
-        crate::net_ops::RunningOs::Macos => {
+        crate::net_ops::        RunningOs::Macos => {
             return Err(
-                "macOS aún no tiene builds publicados. Sigue el repo para enterarte del primero.".into(),
+                tr("macOS aún no tiene builds publicados. Sigue el repo para enterarte del primero.",
+                   "macOS does not have published builds yet. Follow the repo to know when the first one drops.").into(),
             );
         }
-        crate::net_ops::RunningOs::Other => return Err("Plataforma no soportada.".into()),
+        crate::net_ops::RunningOs::Other => return Err(tr("Plataforma no soportada.", "Unsupported platform.").into()),
     };
 
     let out = temp_path("netfix_upd", "log");
@@ -236,13 +245,13 @@ pub fn download_latest_release(app: AppHandle) -> Result<String, String> {
         ],
         &out,
     )
-    .map_err(|_| offline_err("Sin conexión a internet — no se pudo consultar GitHub Releases."))?;
+    .map_err(|_| offline_err("Sin conexión a internet — no se pudo consultar GitHub Releases.", "No internet connection — could not check GitHub Releases."))?;
     if code != 0 {
-        return Err(offline_err(&format!("Sin conexión a internet — GitHub respondió con código {code}.")));
+        return Err(offline_err(&format!("Sin conexión a internet — GitHub respondió con código {code}."), &format!("No internet connection — GitHub responded with code {code}.")));
     }
     let content = read_output_file(&out);
     let v: serde_json::Value =
-        serde_json::from_str(&content).map_err(|_| "Respuesta inválida de GitHub.".to_string())?;
+        serde_json::from_str(&content).map_err(|_| tr("Respuesta inválida de GitHub.", "Invalid GitHub response.").to_string())?;
 
     let tag = v
         .get("tag_name")
@@ -252,22 +261,22 @@ pub fn download_latest_release(app: AppHandle) -> Result<String, String> {
     let assets = v
         .get("assets")
         .and_then(|a| a.as_array())
-        .ok_or_else(|| "La respuesta no incluye assets.".to_string())?;
+        .ok_or_else(|| tr("La respuesta no incluye assets.", "Response does not include assets.").to_string())?;
     let names: Vec<&str> = assets
         .iter()
         .filter_map(|a| a.get("name").and_then(|n| n.as_str()))
         .collect();
     let chosen = pick_asset(names.clone(), os_key)
-        .ok_or_else(|| format!("No hay un binario para {os_key} en la release {tag}"))?;
+        .ok_or_else(|| format!("{}", tr(&format!("No hay un binario para {os_key} en la release {tag}"), &format!("No binary for {os_key} in release {tag}"))))?;
     let url = assets
         .iter()
         .find(|a| a.get("name").and_then(|n| n.as_str()) == Some(chosen.as_str()))
         .and_then(|a| a.get("browser_download_url").and_then(|u| u.as_str()))
-        .ok_or_else(|| "No se encontró la URL de descarga.".to_string())?
+        .ok_or_else(|| tr("No se encontró la URL de descarga.", "Download URL not found.").to_string())?
         .to_string();
 
     let dest = downloads_dir()?.join(&chosen);
-    log(&app, "info", format!("Descargando {chosen}…"));
+    log(&app, "info", format!("{} {chosen}…", tr("Descargando", "Downloading")));
 
     let parts: Vec<String> = vec![
         "curl".into(),
@@ -282,22 +291,22 @@ pub fn download_latest_release(app: AppHandle) -> Result<String, String> {
     ];
     let log_file = temp_path("netfix_dl", "log");
     let mut child = spawn_capture(&parts, &log_file)
-        .map_err(|e| format!("No se pudo iniciar curl: {e}"))?;
+        .map_err(|e| format!("{}: {e}", tr("No se pudo iniciar curl", "Could not start curl")))?;
     let dl_code = crate::net_ops::wait_with_timeout(&mut child, 600)
-        .ok_or_else(|| "La descarga agotó el tiempo límite (10 min).".to_string())?;
+        .ok_or_else(|| tr("La descarga agotó el tiempo límite (10 min).", "Download timed out (10 min).").to_string())?;
     let _ = read_output_file(&log_file);
     if dl_code != 0 {
         let _ = std::fs::remove_file(&dest);
-        return Err(format!("La descarga falló (código {dl_code})."));
+        return Err(format!("{} (código {dl_code})", tr("La descarga falló", "Download failed")));
     }
     let size = std::fs::metadata(&dest).map(|m| m.len()).unwrap_or(0);
     if size == 0 {
         let _ = std::fs::remove_file(&dest);
-        return Err(offline_err("El archivo descargado está vacío — verifica tu conexión a internet."));
+        return Err(offline_err("El archivo descargado está vacío — verifica tu conexión a internet.", "The downloaded file is empty — check your internet connection."));
     }
 
     let shown = dest.display().to_string();
-    log(&app, "success", format!("Descargado: {shown}"));
+    log(&app, "success", format!("{}: {shown}", tr("Descargado", "Downloaded")));
     #[cfg(windows)]
     {
         // Abre el Explorador con el archivo seleccionado (el código es 1 aunque salga bien)

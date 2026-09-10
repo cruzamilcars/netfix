@@ -12,6 +12,7 @@ use std::time::Duration;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
 
+use crate::i18n::tr;
 use crate::net_ops::{
     read_output_file, run_capture_silent, spawn_capture, temp_path, RunningOs,
 };
@@ -497,11 +498,12 @@ pub fn start_monitor(
     if os == RunningOs::Windows {
         // Bytes por aplicación vía ETW (solo con privilegios de administrador)
         match etw::start() {
-            Ok(()) => log(&app, "info", "ETW activo: se mostrarán bytes ↓/↑ por aplicación."),
+            Ok(()) => log(&app, "info", tr("ETW activo: se mostrarán bytes ↓/↑ por aplicación.", "ETW active: per-app ↓/↑ bytes will be shown.")),
             Err(e) => log(
                 &app,
                 "warn",
-                format!("ETW no disponible (sin permisos de administrador): {e} — el monitor funcionará sin Rx/Tx por app."),
+                format!("{}: {e}", tr("ETW no disponible (sin permisos de administrador) — el monitor funcionará sin Rx/Tx por app",
+                    "ETW unavailable (no admin) — monitor will run without per-app Rx/Tx")),
             ),
         }
 
@@ -534,13 +536,13 @@ pub fn start_monitor(
 
         let mut child = cmd
             .spawn()
-            .map_err(|e| format!("No se pudo iniciar PowerShell: {e}"))?;
+            .map_err(|e| format!("{}: {e}", tr("No se pudo iniciar PowerShell", "Could not start PowerShell")))?;
 
         let stdout = child
             .stdout
             .take()
-            .ok_or_else(|| "No se pudo capturar la salida del monitor".to_string())?;
-        *state.child.lock().map_err(|_| "Lock del monitor".to_string())? = Some(child);
+            .ok_or_else(|| tr("No se pudo capturar la salida del monitor", "Could not capture monitor output").to_string())?;
+        *state.child.lock().map_err(|_| tr("Lock del monitor", "Monitor lock").to_string())? = Some(child);
 
         thread::spawn(move || {
             let reader = BufReader::new(stdout);
@@ -560,10 +562,10 @@ pub fn start_monitor(
             }
             // Al morir el proceso o detenerse el monitor, marca inactivo
             flag.store(false, Ordering::SeqCst);
-            log(&handle, "info", "Monitor de tráfico detenido.");
+            log(&handle, "info", tr("Monitor de tráfico detenido.", "Traffic monitor stopped."));
         });
 
-        log(&app, "info", "Monitor de tráfico iniciado (muestreo cada 1.6 s).");
+        log(&app, "info", tr("Monitor de tráfico iniciado (muestreo cada 1.6 s).", "Traffic monitor started (sampling every 1.6 s)."));
         return Ok(());
     }
 
@@ -580,7 +582,7 @@ pub fn start_monitor(
         }
     });
 
-    log(&app, "info", "Monitor de tráfico iniciado (muestreo cada 1.6 s).");
+    log(&app, "info", tr("Monitor de tráfico iniciado (muestreo cada 1.6 s).", "Traffic monitor started (sampling every 1.6 s)."));
     Ok(())
 }
 
@@ -596,7 +598,7 @@ pub fn stop_monitor(app: AppHandle, state: State<'_, MonitorState>) -> Result<()
             *guard = None;
         }
         etw::stop();
-        log(&app, "info", "Monitor de tráfico detenido.");
+        log(&app, "info", tr("Monitor de tráfico detenido.", "Traffic monitor stopped."));
     }
     Ok(())
 }
@@ -612,10 +614,10 @@ pub fn kill_app(app: AppHandle, pid: u32) -> Result<(), String> {
             String::from("/T"),
         ],
         RunningOs::Macos | RunningOs::Linux => vec![String::from("kill"), String::from("-9"), pid.to_string()],
-        RunningOs::Other => return Err("Sistema operativo no soportado".into()),
+        RunningOs::Other => return Err(tr("Sistema operativo no soportado", "Unsupported operating system").into()),
     };
 
-    log(&app, "cmd", format!("> {} (matar)", parts.join(" ")));
+    log(&app, "cmd", format!("> {} ({})", parts.join(" "), tr("matar", "kill")));
     let out = temp_path("netfix_kill_out", "log");
     let child = spawn_capture(&parts, &out)?;
     let code = crate::net_ops::finish_capture(child)?;
@@ -624,11 +626,13 @@ pub fn kill_app(app: AppHandle, pid: u32) -> Result<(), String> {
         log(&app, "out", output.trim().to_string());
     }
     if code == 0 {
-        log(&app, "success", format!("Proceso {pid} terminado."));
+        log(&app, "success", format!("{} {pid}.", tr("Proceso", "Process")));
         Ok(())
     } else {
         Err(format!(
-            "No se pudo terminar el proceso {pid} (código {code}). Puede requerir permisos de administrador."
+            "{}",
+            tr(&format!("No se pudo terminar el proceso {pid} (código {code}). Puede requerir permisos de administrador."),
+               &format!("Could not kill process {pid} (code {code}). May require admin privileges."))
         ))
     }
 }
