@@ -23,3 +23,6 @@ export interface DeviceInfo { ip: string; mac: string; vendor: string; }
 export interface DnsProfile { id: string; label_es: string; label_en: string; servers: string[]; }
 export interface RouterStatus { gateway: string; model: string; latency_ms: number | null; }
 export interface PortMapping { external_port: number; protocol: string; internal_ip: string; internal_port: number; description: string; }
+export interface FritzInfo { detected: boolean; model: string; firmware: string; ip: string; }
+export interface WifiConfig { ssid: string; channel: string; encryption: string; hidden: boolean; }
+export interface RouterAdminResult { ok: boolean; message: string; }

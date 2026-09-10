@@ -5,6 +5,7 @@ mod i18n;
 mod monitor;
 mod net_ops;
 mod qos;
+mod router_admin;
 mod shield;
 mod wifi;
 
@@ -19,6 +20,7 @@ use net_ops::{clear_dns_cache, get_os_info, net_action, save_export};
 use wifi::{get_wifi_info, get_wifi_password};
 use qos::{apply_priority, clear_priority};
 use shield::{scan_devices, dns_profiles, apply_dns_profile, router_status, upnp_list_port_mappings, upnp_delete_port_mapping};
+use router_admin::{detect_fritz, fritz_get_wifi, fritz_set_ssid, fritz_set_channel, fritz_set_password, open_router_panel};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -55,7 +57,13 @@ pub fn run() {
             apply_dns_profile,
             router_status,
             upnp_list_port_mappings,
-            upnp_delete_port_mapping
+            upnp_delete_port_mapping,
+            detect_fritz,
+            fritz_get_wifi,
+            fritz_set_ssid,
+            fritz_set_channel,
+            fritz_set_password,
+            open_router_panel
         ]);
 
     // Una sola instancia: si ya está abierta, enfoca su ventana.

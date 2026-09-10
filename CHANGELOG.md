@@ -2,6 +2,18 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
+## [0.12.0] — 2026-09-08
+
+### Añadido
+- **Fritz!Box TR-064** (administración Wi-Fi):
+  - **Detección**: `detect_fritz` consulta `tr64desc.xml` en el gateway y verifica presencia de Fritz!Box.
+  - **Autenticación**: challenge-response MD5 vía `login_sid.lua` (crate `md5`).
+  - **Wi-Fi config**: `fritz_get_wifi` (obtiene SSID, canal, encriptación, hidden), `fritz_set_ssid`, `fritz_set_channel`, `fritz_set_password` — todos vía SOAP TR-064.
+  - **Abrir panel**: `open_router_panel` abre `http://gateway` en el navegador predeterminado.
+  - **Tests**: 4 nuevos (XML extraction, MD5 hash, control URL); total Rust: 29.
+- **UI**: card "Admin Fritz!Box (TR-064)" en pestaña Escudo con campos de contraseña, SSID, canal y botón de abrir panel.
+- **i18n**: ~20 claves `fritz.*` / `card.shield.fritz.*` / `btn.fritz_*`.
+
 ## [0.11.0] — 2026-09-08
 
 ### Añadido

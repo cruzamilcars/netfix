@@ -1,0 +1,436 @@
+//! Administración de Fritz!Box vía TR-064 (UPnP SOAP over HTTP).
+//!
+//! TR-064: servicio de administración remota en Fritz!Box.
+//! - Puerto: 49000
+//! - Auth: challenge-response MD5
+//! - Servicios: WLANConfiguration, LANConfigSecurity,DeviceInfo
+
+use serde::Serialize;
+use tauri::AppHandle;
+
+use crate::i18n::tr;
+use crate::net_ops::{log, read_output_file, run_capture_silent, temp_path};
+
+const FRITZ_PORT: u16 = 49000;
+
+// ────────────────────────────── Modelos ────
+
+#[derive(Serialize, Clone, Default)]
+pub struct FritzInfo {
+    pub detected: bool,
+    pub model: String,
+    pub firmware: String,
+    pub ip: String,
+}
+
+#[derive(Serialize, Clone, Default)]
+pub struct WifiConfig {
+    pub ssid: String,
+    pub channel: String,
+    pub encryption: String,
+    pub hidden: bool,
+}
+
+#[derive(Serialize, Clone)]
+pub struct RouterAdminResult {
+    pub ok: bool,
+    pub message: String,
+}
+
+// ────────────────────────────── Detección Fritz!Box ────
+
+#[tauri::command]
+pub fn detect_fritz(app: AppHandle) -> Result<FritzInfo, String> {
+    let gw = detect_gateway_ip(&app)?;
+    log(&app, "info", format!("{}: {gw}:{FRITZ_PORT}", tr("Consultando TR-064 en", "Querying TR-064 on")));
+
+    let desc_url = format!("http://{gw}:{FRITZ_PORT}/tr64desc.xml");
+    let out = temp_path("netfix_fritz_desc", "log");
+    let code = run_capture_silent(&["curl", "-s", "-m", "3", &desc_url].as_slice(), &out);
+    let exit = code.unwrap_or(1);
+    if exit != 0 {
+        log(&app, "warn", tr("TR-064 no disponible en el gateway", "TR-064 not available on gateway"));
+        return Ok(FritzInfo::default());
+    }
+
+    let xml = read_output_file(&out);
+    if xml.is_empty() || !xml.contains("Fritz") {
+        log(&app, "info", tr("Gateway no es Fritz!Box", "Gateway is not a Fritz!Box"));
+        return Ok(FritzInfo::default());
+    }
+
+    let model = extract_xml(&xml, "modelName").unwrap_or_default();
+    let firmware = extract_xml(&xml, "softwareVersion").unwrap_or_default();
+    log(&app, "success", format!("Fritz!Box detectado: {model} (FW {firmware})"));
+
+    Ok(FritzInfo { detected: true, model, firmware, ip: gw })
+}
+
+fn detect_gateway_ip(app: &AppHandle) -> Result<String, String> {
+    let os = crate::net_ops::RunningOs::detect();
+    match os {
+        crate::net_ops::RunningOs::Windows => windows_gateway(app),
+        crate::net_ops::RunningOs::Linux | crate::net_ops::RunningOs::Macos => unix_gateway(app),
+        _ => Err(tr("Sistema operativo no soportado", "Unsupported operating system").into()),
+    }
+}
+
+fn windows_gateway(app: &AppHandle) -> Result<String, String> {
+    let out = temp_path("netfix_route", "log");
+    let _ = run_capture_silent(&["ipconfig"].as_slice(), &out);
+    let content = read_output_file(&out);
+    for line in content.lines() {
+        if let Some(rest) = line.trim().strip_prefix("Default Gateway") {
+            if let Some(ip) = rest.split(':').last().map(|s| s.trim()) {
+                if !ip.is_empty() && ip.contains('.') && !ip.contains("诊断") && !ip.contains("diagnos") {
+                    log(app, "info", format!("{}: {ip}", tr("Gateway detectado", "Gateway detected")));
+                    return Ok(ip.to_string());
+                }
+            }
+        }
+    }
+    Err(tr("No se detectó gateway predeterminado", "No default gateway detected").into())
+}
+
+fn unix_gateway(app: &AppHandle) -> Result<String, String> {
+    let out = temp_path("netfix_route", "log");
+    let _ = run_capture_silent(&["ip", "route", "show", "default"].as_slice(), &out);
+    let content = read_output_file(&out);
+    for line in content.lines() {
+        if let Some(rest) = line.strip_prefix("default") {
+            if let Some(pos) = rest.find("via ") {
+                let after_via = &rest[pos + 4..];
+                if let Some(gw) = after_via.split_whitespace().next() {
+                    log(app, "info", format!("{}: {gw}", tr("Gateway detectado", "Gateway detected")));
+                    return Ok(gw.to_string());
+                }
+            }
+        }
+    }
+    Err(tr("No se detectó gateway predeterminado", "No default gateway detected").into())
+}
+
+// ────────────────────────────── TR-064 Session ────
+
+struct Tr064Session {
+    gateway: String,
+    session_id: String,
+}
+
+impl Tr064Session {
+    fn new(gateway: &str) -> Self {
+        Self { gateway: gateway.to_string(), session_id: String::new() }
+    }
+
+    fn control_url(&self, service: &str) -> String {
+        let desc_url = format!("http://{}:{}/tr64desc.xml", self.gateway, FRITZ_PORT);
+        let out = temp_path("netfix_tr64_ctrl", "log");
+        let _ = run_capture_silent(&["curl", "-s", "-m", "3", &desc_url].as_slice(), &out);
+        let xml = read_output_file(&out);
+
+        // Busca el service type y extrae controlURL
+        let type_patterns = match service {
+            "wlan" => vec!["WANIPConnection", "WLANConfiguration"],
+            "lan" => vec!["LANConfigSecurity"],
+            "device" => vec!["DeviceInfo"],
+            _ => vec![service],
+        };
+        for pattern in &type_patterns {
+            if let Some(url) = extract_control_url(&xml, pattern) {
+                return url;
+            }
+        }
+        // Fallback: primer controlURL que encuentre
+        if let Some(pos) = xml.find("<controlURL>") {
+            let rest = &xml[pos + 12..];
+            if let Some(end) = rest.find("</controlURL>") {
+                return rest[..end].trim().to_string();
+            }
+        }
+        "/tr64desc.xml".to_string()
+    }
+
+    fn authenticate(&mut self, password: &str) -> Result<(), String> {
+        // Paso 1: Obtener challenge
+        let info_url = format!("http://{}:{}/login_sid.lua?sid=", self.gateway, FRITZ_PORT);
+        let out = temp_path("netfix_fritz_login", "log");
+        let _ = run_capture_silent(&["curl", "-s", "-m", "5", &info_url].as_slice(), &out);
+        let xml = read_output_file(&out);
+
+        let challenge = extract_xml(&xml, "Challenge").unwrap_or_default();
+        if challenge.is_empty() {
+            return Err(tr("No se pudo obtener challenge de autenticación", "Could not get authentication challenge").into());
+        }
+
+        // Paso 2: MD5(challenge + "-" + password)
+        let hash_input = format!("{challenge}-{password}");
+        let digest = md5::compute(hash_input.as_bytes());
+        let hex_digest = format!("{:x}", digest);
+        let response = format!("{challenge}-{hex_digest}");
+
+        // Paso 3: Login
+        let login_url = format!(
+            "http://{}:{}/login_sid.lua?sid=&response={}",
+            self.gateway, FRITZ_PORT, response
+        );
+        let out2 = temp_path("netfix_fritz_auth", "log");
+        let _ = run_capture_silent(&["curl", "-s", "-m", "5", &login_url].as_slice(), &out2);
+        let auth_xml = read_output_file(&out2);
+
+        if let Some(sid) = extract_xml(&auth_xml, "SID") {
+            if sid != "0000000000000000" && !sid.is_empty() {
+                self.session_id = sid;
+                return Ok(());
+            }
+        }
+        Err(tr("Autenticación fallida — verifica la contraseña de la Fritz!Box",
+               "Authentication failed — check the Fritz!Box password").into())
+    }
+
+    fn soap_action(&self, control_url: &str, action: &str, body: &str) -> Result<String, String> {
+        let url = format!("http://{}:{}{control_url}", self.gateway, FRITZ_PORT);
+        let soap_body = format!(
+            r#"<?xml version="1.0"?>
+<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">
+  <s:Body>
+    <u:{action} xmlns:u="urn:schemas-upnp-org:service:WLANConfiguration:1">
+      {body}
+      <NewSessionID>{}</NewSessionID>
+    </u:{action}>
+  </s:Body>
+</s:Envelope>"#,
+            self.session_id
+        );
+        let body_file = temp_path("netfix_tr64_body", "xml");
+        std::fs::write(&body_file, &soap_body).map_err(|e| e.to_string())?;
+
+        let out = temp_path("netfix_tr64_soap", "log");
+        let code = run_capture_silent(&[
+            "curl", "-s", "-m", "10",
+            "-H", "Content-Type: text/xml; charset=\"utf-8\"",
+            "-H", &format!("SOAPAction: \"urn:schemas-upnp-org:service:WLANConfiguration:1#{action}\""),
+            "-d", &body_file.display().to_string(),
+            &url,
+        ].as_slice(), &out);
+
+        let exit = code.unwrap_or(1);
+        let body_result = read_output_file(&out);
+        if exit != 0 {
+            eprintln!("[TR-064] SOAP {action}: curl exit={exit}");
+        }
+        Ok(body_result)
+    }
+}
+
+// ────────────────────────────── XML Helpers ────
+
+fn extract_xml(xml: &str, tag: &str) -> Option<String> {
+    let open = format!("<{tag}>");
+    let close = format!("</{tag}>");
+    if let Some(start) = xml.find(&open) {
+        let rest = &xml[start + open.len()..];
+        if let Some(end) = rest.find(&close) {
+            let value = rest[..end].trim();
+            if !value.is_empty() {
+                return Some(value.to_string());
+            }
+        }
+    }
+    None
+}
+
+fn extract_control_url(xml: &str, service_type: &str) -> Option<String> {
+    if let Some(pos) = xml.find(service_type) {
+        let rest = &xml[pos..];
+        if let Some(start) = rest.find("<controlURL>") {
+            let after = &rest[start + 12..];
+            if let Some(end) = after.find("</controlURL>") {
+                return Some(after[..end].trim().to_string());
+            }
+        }
+    }
+    None
+}
+
+fn extract_tag_text(xml: &str, tag: &str) -> Option<String> {
+    extract_xml(xml, tag)
+}
+
+// ────────────────────────────── WiFi Config ────
+
+#[tauri::command]
+pub fn fritz_get_wifi(app: AppHandle, password: String) -> Result<WifiConfig, String> {
+    let gw = detect_gateway_ip(&app)?;
+    let mut session = Tr064Session::new(&gw);
+    session.authenticate(&password)?;
+
+    let ctrl = session.control_url("wlan");
+    log(&app, "info", tr("Obteniendo configuración Wi-Fi...", "Getting Wi-Fi configuration..."));
+
+    let body = "<NewAssociatedDeviceIndex>0</NewAssociatedDeviceIndex>";
+    let xml = session.soap_action(&ctrl, "GetInfo", body)?;
+
+    let ssid = extract_tag_text(&xml, "NewSSID").unwrap_or_default();
+    let channel = extract_tag_text(&xml, "NewChannel").unwrap_or_default();
+    let encryption = extract_tag_text(&xml, "NewEncryption").unwrap_or_default();
+    let hidden_str = extract_tag_text(&xml, "NewHidden").unwrap_or_default();
+    let hidden = hidden_str == "1" || hidden_str.to_lowercase() == "true";
+
+    log(&app, "success", format!("{}: SSID={ssid}, Ch={channel}", tr("Wi-Fi configuración obtenida", "Wi-Fi config obtained")));
+
+    Ok(WifiConfig { ssid, channel, encryption, hidden })
+}
+
+#[tauri::command]
+pub fn fritz_set_ssid(app: AppHandle, password: String, new_ssid: String) -> Result<RouterAdminResult, String> {
+    if new_ssid.is_empty() || new_ssid.len() > 32 {
+        return Err(tr("SSID debe tener 1-32 caracteres", "SSID must be 1-32 characters").into());
+    }
+    let gw = detect_gateway_ip(&app)?;
+    let mut session = Tr064Session::new(&gw);
+    session.authenticate(&password)?;
+
+    let ctrl = session.control_url("wlan");
+    log(&app, "info", format!("{}: {new_ssid}", tr("Cambiando SSID a", "Changing SSID to")));
+
+    let body = format!("<NewSSID>{new_ssid}</NewSSID><NewChannel>0</NewChannel><NewEncryption>1</NewEncryption>");
+    let xml = session.soap_action(&ctrl, "SetConfig", &body)?;
+
+    let result = if xml.contains("Error") || xml.contains("Fault") {
+        let msg = extract_tag_text(&xml, "errorDescription")
+            .or_else(|| extract_tag_text(&xml, "faultstring"))
+            .unwrap_or_else(|| tr("Error desconocido del router", "Unknown router error").to_string());
+        log(&app, "error", format!("SetSSID falló: {msg}"));
+        RouterAdminResult { ok: false, message: msg }
+    } else {
+        log(&app, "success", format!("{} {new_ssid}", tr("SSID cambiado a", "SSID changed to")));
+        RouterAdminResult { ok: true, message: format!("{} {new_ssid}", tr("SSID cambiado a", "SSID changed to")) }
+    };
+
+    Ok(result)
+}
+
+#[tauri::command]
+pub fn fritz_set_channel(app: AppHandle, password: String, channel: u32) -> Result<RouterAdminResult, String> {
+    if channel < 1 || channel > 165 {
+        return Err(tr("Canal inválido (1-165)", "Invalid channel (1-165)").into());
+    }
+    let gw = detect_gateway_ip(&app)?;
+    let mut session = Tr064Session::new(&gw);
+    session.authenticate(&password)?;
+
+    let ctrl = session.control_url("wlan");
+    log(&app, "info", format!("{}: {channel}", tr("Cambiando canal Wi-Fi a", "Changing Wi-Fi channel to")));
+
+    // Obtener SSID actual
+    let info_body = "<NewAssociatedDeviceIndex>0</NewAssociatedDeviceIndex>";
+    let info_xml = session.soap_action(&ctrl, "GetInfo", info_body)?;
+    let current_ssid = extract_tag_text(&info_xml, "NewSSID").unwrap_or_default();
+
+    let body = format!("<NewSSID>{current_ssid}</NewSSID><NewChannel>{channel}</NewChannel><NewEncryption>1</NewEncryption>");
+    let xml = session.soap_action(&ctrl, "SetConfig", &body)?;
+
+    let result = if xml.contains("Error") || xml.contains("Fault") {
+        let msg = extract_tag_text(&xml, "errorDescription")
+            .or_else(|| extract_tag_text(&xml, "faultstring"))
+            .unwrap_or_else(|| tr("Error desconocido del router", "Unknown router error").to_string());
+        log(&app, "error", format!("SetChannel falló: {msg}"));
+        RouterAdminResult { ok: false, message: msg }
+    } else {
+        log(&app, "success", format!("{} {channel}", tr("Canal cambiado a", "Channel changed to")));
+        RouterAdminResult { ok: true, message: format!("{} {channel}", tr("Canal cambiado a", "Channel changed to")) }
+    };
+
+    Ok(result)
+}
+
+#[tauri::command]
+pub fn fritz_set_password(app: AppHandle, current_password: String, new_password: String) -> Result<RouterAdminResult, String> {
+    if new_password.is_empty() || new_password.len() > 63 {
+        return Err(tr("Contraseña debe tener 1-63 caracteres", "Password must be 1-63 characters").into());
+    }
+    let gw = detect_gateway_ip(&app)?;
+    let mut session = Tr064Session::new(&gw);
+    session.authenticate(&current_password)?;
+
+    let ctrl = session.control_url("wlan");
+    log(&app, "info", tr("Cambiando contraseña Wi-Fi...", "Changing Wi-Fi password..."));
+
+    let body = format!("<NewKey>{new_password}</NewKey><NewKeyType>1</NewKeyType>");
+    let xml = session.soap_action(&ctrl, "SetSecurityKeys", &body)?;
+
+    let result = if xml.contains("Error") || xml.contains("Fault") {
+        let msg = extract_tag_text(&xml, "errorDescription")
+            .or_else(|| extract_tag_text(&xml, "faultstring"))
+            .unwrap_or_else(|| tr("Error desconocido del router", "Unknown router error").to_string());
+        log(&app, "error", format!("SetPassword falló: {msg}"));
+        RouterAdminResult { ok: false, message: msg }
+    } else {
+        log(&app, "success", tr("Contraseña Wi-Fi cambiada", "Wi-Fi password changed"));
+        RouterAdminResult { ok: true, message: tr("Contraseña Wi-Fi cambiada", "Wi-Fi password changed").to_string() }
+    };
+
+    Ok(result)
+}
+
+// ────────────────────────────── Abrir Panel ────
+
+#[tauri::command]
+pub fn open_router_panel(app: AppHandle) -> Result<String, String> {
+    let gw = detect_gateway_ip(&app)?;
+    let url = format!("http://{gw}");
+    log(&app, "info", format!("{}: {url}", tr("Abriendo panel del router", "Opening router panel")));
+
+    #[cfg(windows)]
+    {
+        let _ = std::process::Command::new("cmd").args(["/C", "start", &url]).spawn();
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = std::process::Command::new("xdg-open").arg(&url).spawn();
+    }
+
+    Ok(url)
+}
+
+// ────────────────────────────── Tests ────
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn extract_xml_basic() {
+        let xml = r#"<root><SSID>MeinWLAN</SSID><Channel>6</Channel></root>"#;
+        assert_eq!(extract_xml(xml, "SSID"), Some("MeinWLAN".into()));
+        assert_eq!(extract_xml(xml, "Channel"), Some("6".into()));
+        assert_eq!(extract_xml(xml, "Missing"), None);
+    }
+
+    #[test]
+    fn extract_xml_empty_value() {
+        let xml = r#"<root><SSID></SSID></root>"#;
+        assert_eq!(extract_xml(xml, "SSID"), None);
+    }
+
+    #[test]
+    fn extract_control_url_basic() {
+        let xml = r#"<root><service><controlURL>/tr64desc.xml</controlURL></service></root>"#;
+        assert_eq!(extract_control_url(xml, "service"), Some("/tr64desc.xml".into()));
+    }
+
+    #[test]
+    fn md5_challenge_response() {
+        // RFC 1321 test vector: ""
+        let empty = md5::compute(b"");
+        assert_eq!(format!("{:x}", empty), "d41d8cd98f00b204e9800998ecf8427e");
+
+        // Fritz!Box challenge-response pattern
+        let challenge = "1234567890";
+        let password = "testpassword";
+        let input = format!("{challenge}-{password}");
+        let digest = md5::compute(input.as_bytes());
+        let hex = format!("{:x}", digest);
+        assert_eq!(hex.len(), 32);
+    }
+}

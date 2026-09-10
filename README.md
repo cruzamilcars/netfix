@@ -11,7 +11,7 @@ Renew your IP, flush DNS, deep-reset Winsock, watch per-app traffic live, inspec
 [![License](https://img.shields.io/badge/license-MIT-green?style=flat-square)](LICENSE)
 [![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-blue?style=flat-square)](#platform-support)
 [![Rust](https://img.shields.io/badge/built%20with-Rust%20%2B%20Tauri%202-orange?style=flat-square)](https://tauri.app)
-[![Tests](https://img.shields.io/badge/tests-25%20rust%20%2B%2027%20vitest-brightgreen?style=flat-square)](src-tauri/src/diag.rs)
+[![Tests](https://img.shields.io/badge/tests-29%20rust%20%2B%2027%20vitest-brightgreen?style=flat-square)](src-tauri/src/diag.rs)
 
 ![NetFix demo — network diagnostics, live traffic monitor, history and QoS](docs/demo.gif)
 

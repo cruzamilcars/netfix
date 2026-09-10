@@ -327,6 +327,40 @@
                 <div class="text-subtle" data-i18n="escudo.no_upnp">Pulsa Listar para ver los mapeos de puertos.</div>
               </div>
             </div>
+
+            <!-- Fritz!Box Admin -->
+            <div class="card md:col-span-2">
+              <h2 class="card-title" data-i18n="card.shield.fritz.title">Admin Fritz!Box (TR-064)</h2>
+              <p class="card-desc" data-i18n="card.shield.fritz.desc">Gestiona la configuración Wi-Fi de una Fritz!Box vía TR-064. Requiere la contraseña del router.</p>
+              <div class="flex gap-2 mb-3">
+                <input id="fritz-password" type="password" class="input flex-1" placeholder="Contraseña Fritz!Box" aria-label="Contraseña de la Fritz!Box" data-i18n-ph="fritz.password.ph" data-i18n-aria="fritz.password.aria" />
+                <button id="btn-fritz-detect" class="btn-secondary" aria-label="Detectar Fritz!Box" data-i18n-aria="btn.fritz_detect.aria"><span data-i18n="btn.fritz_detect">Detectar</span></button>
+              </div>
+              <div id="fritz-status" class="mb-3 text-sm text-subtle" data-i18n="escudo.fritz.no_detect">Introduce la contraseña y pulsa Detectar.</div>
+
+              <!-- Wifi config (oculto hasta detectar Fritz) -->
+              <div id="fritz-wifi-section" class="hidden">
+                <div class="border-t border-white/10 pt-3 mt-3">
+                  <div class="flex gap-2 mb-2">
+                    <input id="fritz-ssid" class="input flex-1" placeholder="Nuevo SSID" aria-label="Nuevo nombre de red Wi-Fi" data-i18n-ph="fritz.ssid.ph" data-i18n-aria="fritz.ssid.aria" />
+                    <button id="btn-fritz-set-ssid" class="btn-primary" aria-label="Cambiar SSID" data-i18n-aria="btn.fritz_set_ssid.aria"><span data-i18n="btn.fritz_set_ssid">SSID</span></button>
+                  </div>
+                  <div class="flex gap-2 mb-2">
+                    <input id="fritz-channel" type="number" min="1" max="165" class="input w-24" placeholder="Canal" aria-label="Canal Wi-Fi" data-i18n-ph="fritz.channel.ph" data-i18n-aria="fritz.channel.aria" />
+                    <button id="btn-fritz-set-channel" class="btn-primary" aria-label="Cambiar canal" data-i18n-aria="btn.fritz_set_channel.aria"><span data-i18n="btn.fritz_set_channel">Canal</span></button>
+                  </div>
+                  <div class="flex gap-2">
+                    <input id="fritz-new-pass" type="password" class="input flex-1" placeholder="Nueva contraseña Wi-Fi" aria-label="Nueva contraseña Wi-Fi" data-i18n-ph="fritz.new_pass.ph" data-i18n-aria="fritz.new_pass.aria" />
+                    <button id="btn-fritz-set-pass" class="btn-primary" aria-label="Cambiar contraseña" data-i18n-aria="btn.fritz_set_pass.aria"><span data-i18n="btn.fritz_set_pass">Contraseña</span></button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Abrir panel -->
+              <div class="border-t border-white/10 pt-3 mt-3">
+                <button id="btn-open-router" class="btn-secondary text-sm" aria-label="Abrir panel del router" data-i18n-aria="btn.open_router.aria"><span data-i18n="btn.open_router">Abrir panel del router</span></button>
+              </div>
+            </div>
           </div>
         </section>
       </main>

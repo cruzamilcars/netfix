@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { t } from "../i18n";
-import type { DeviceInfo, DnsProfile, RouterStatus, PortMapping } from "../types";
+import type { DeviceInfo, DnsProfile, RouterStatus, PortMapping, FritzInfo, WifiConfig, RouterAdminResult } from "../types";
 import { $, ui } from "./dom";
 import { appendLog } from "./console";
 import { showToast } from "./toasts";
@@ -180,4 +180,104 @@ async function deleteUpnp(port: string, proto: string): Promise<void> {
 
 export function initShield(): void {
   void renderDnsProfiles();
+  initFritz();
+}
+
+// ────────────────────────────── Fritz!Box Admin ────
+
+let fritzPassword = "";
+
+function initFritz(): void {
+  $("#btn-fritz-detect")?.addEventListener("click", () => void detectFritz());
+  $("#btn-fritz-set-ssid")?.addEventListener("click", () => void fritzSetSsid());
+  $("#btn-fritz-set-channel")?.addEventListener("click", () => void fritzSetChannel());
+  $("#btn-fritz-set-pass")?.addEventListener("click", () => void fritzSetPassword());
+  $("#btn-open-router")?.addEventListener("click", () => void openRouterPanel());
+}
+
+async function detectFritz(): Promise<void> {
+  const btn = $("#btn-fritz-detect") as HTMLButtonElement;
+  const status = $("#fritz-status") as HTMLDivElement;
+  const pass = ($("#fritz-password") as HTMLInputElement).value;
+  if (!pass) {
+    status.textContent = t("escudo.fritz.need_pass");
+    status.className = "mb-3 text-sm text-warn";
+    return;
+  }
+  fritzPassword = pass;
+  setBtnBusy(btn, true);
+  status.textContent = t("escudo.fritz.detecting");
+  status.className = "mb-3 text-sm text-subtle";
+  try {
+    const info = await invoke<FritzInfo>("detect_fritz", { password: pass });
+    if (info.detected) {
+      status.innerHTML = `<span class="text-ok">Fritz!Box detectado:</span> ${info.model} (FW ${info.firmware}) — ${info.ip}`;
+      status.className = "mb-3 text-sm";
+      ($("#fritz-wifi-section") as HTMLElement).classList.remove("hidden");
+      void fritzGetWifi();
+      appendLog("success", `Fritz!Box: ${info.model} (${info.ip})`);
+    } else {
+      status.textContent = t("escudo.fritz.not_fritz");
+      status.className = "mb-3 text-sm text-subtle";
+      ($("#fritz-wifi-section") as HTMLElement).classList.add("hidden");
+    }
+  } catch (e) {
+    status.textContent = String(e);
+    status.className = "mb-3 text-sm text-danger";
+    appendLog("error", String(e));
+    showToast("error", String(e));
+  } finally {
+    setBtnBusy(btn, false);
+  }
+}
+
+async function fritzGetWifi(): Promise<void> {
+  try {
+    const cfg = await invoke<WifiConfig>("fritz_get_wifi", { password: fritzPassword });
+    ($("#fritz-ssid") as HTMLInputElement).value = cfg.ssid;
+    ($("#fritz-channel") as HTMLInputElement).value = cfg.channel;
+    appendLog("info", `Wi-Fi: SSID=${cfg.ssid}, Ch=${cfg.channel}, Enc=${cfg.encryption}`);
+  } catch (e) {
+    appendLog("error", String(e));
+  }
+}
+
+async function fritzSetSsid(): Promise<void> {
+  const ssid = ($("#fritz-ssid") as HTMLInputElement).value.trim();
+  if (!ssid) { showToast("warn", t("escudo.fritz.need_ssid")); return; }
+  appendLog("info", `${t("escudo.changing_ssid")}: ${ssid}...`);
+  try {
+    const r = await invoke<RouterAdminResult>("fritz_set_ssid", { password: fritzPassword, newSsid: ssid });
+    if (r.ok) { appendLog("success", r.message); showToast("success", r.message); }
+    else { appendLog("error", r.message); showToast("error", r.message); }
+  } catch (e) { appendLog("error", String(e)); showToast("error", String(e)); }
+}
+
+async function fritzSetChannel(): Promise<void> {
+  const ch = Number(($("#fritz-channel") as HTMLInputElement).value);
+  if (!ch || ch < 1 || ch > 165) { showToast("warn", t("escudo.fritz.need_channel")); return; }
+  appendLog("info", `${t("escudo.changing_channel")}: ${ch}...`);
+  try {
+    const r = await invoke<RouterAdminResult>("fritz_set_channel", { password: fritzPassword, channel: ch });
+    if (r.ok) { appendLog("success", r.message); showToast("success", r.message); }
+    else { appendLog("error", r.message); showToast("error", r.message); }
+  } catch (e) { appendLog("error", String(e)); showToast("error", String(e)); }
+}
+
+async function fritzSetPassword(): Promise<void> {
+  const newPass = ($("#fritz-new-pass") as HTMLInputElement).value;
+  if (!newPass || newPass.length > 63) { showToast("warn", t("escudo.fritz.need_new_pass")); return; }
+  appendLog("info", `${t("escudo.changing_wifi_pass")}...`);
+  try {
+    const r = await invoke<RouterAdminResult>("fritz_set_password", { currentPassword: fritzPassword, newPassword: newPass });
+    if (r.ok) { appendLog("success", r.message); showToast("success", r.message); }
+    else { appendLog("error", r.message); showToast("error", r.message); }
+  } catch (e) { appendLog("error", String(e)); showToast("error", String(e)); }
+}
+
+async function openRouterPanel(): Promise<void> {
+  try {
+    const url = await invoke<string>("open_router_panel");
+    appendLog("info", `${t("escudo.opening_router")}: ${url}`);
+  } catch (e) { appendLog("error", String(e)); showToast("error", String(e)); }
 }
