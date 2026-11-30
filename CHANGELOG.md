@@ -2,6 +2,15 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
+## [0.12.2] — 2026-11-30
+
+### Corregido
+- **Toolchain frontend: `tsc --noEmit` en verde + installs reproducibles con pnpm**:
+  - `@types/node` añadido a devDependencies — `src/tabs.test.ts` importa `node:fs`/`node:path` y usa `process.cwd()`, y `tsc` fallaba en `main` con 3 errores TS2307/TS2580 (pre-existente, detectado en el ciclo 14).
+  - `pnpm-workspace.yaml` con `allowBuilds: esbuild: true` (antes contenía el placeholder sin resolver «set this to true or false», que hacía fallar **todo** `pnpm install`/`pnpm exec` con `ERR_PNPM_IGNORED_BUILDS`). El archivo nunca había sido commiteado; ahora sí.
+  - `pnpm-lock.yaml` commiteado (instalaciones reproducibles) y `package-lock.json` (npm) eliminado: pnpm es el gestor exclusivo.
+- **Verificación**: `tsc --noEmit` exit 0, vitest 27/27, `vite build` OK, `cargo test` 36/36.
+
 ## [0.12.1] — 2026-11-30
 
 ### Corregido
