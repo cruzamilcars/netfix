@@ -2,6 +2,16 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
+## [0.12.1] — 2026-11-30
+
+### Corregido
+- **Escudo: parsing bilingüe ES/EN en Windows + restore DNS en macOS**:
+  - Gateway (`windows_gateway`): ahora reconoce «Puerta de enlace predeterminada» además de «Default Gateway» — en Windows en español el estado del router fallaba siempre con «No se detectó gateway».
+  - Interfaz (`windows_iface_name`): ahora reconoce «Dirección IPv4» además de «IPv4 Address» — aplicar un perfil DNS fallaba en Windows en español.
+  - Latencia del gateway (`parse_avg_ping`): buscaba el literal inexistente «Promedio = » con `strip_prefix` (la línea real es «Mínimo = …, Máximo = …, Media = Xms»); ahora parsea «Media = Xms» (ES) y «Average = Xms» (EN) donde aparezcan en la línea. Antes devolvía `None` siempre.
+  - Restore DNS en macOS: ahora pasa la palabra literal `Empty` a `networksetup -setdnsservers` (forma documentada en `man networksetup`); pasar `""` fallaba en macOS vigentes.
+- **Tests**: 7 nuevos (gateway ES/EN, interfaz ES/EN, latencia ES/EN, gateway ausente); total Rust: 36.
+
 ## [0.12.0] — 2026-09-08
 
 ### Añadido

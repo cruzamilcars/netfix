@@ -2165,7 +2165,7 @@ dependencies = [
 
 [[package]]
 name = "netfix"
-version = "0.11.0"
+version = "0.12.1"
 dependencies = [
  "ferrisetw",
  "md5",

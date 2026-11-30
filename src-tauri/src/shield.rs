@@ -307,8 +307,16 @@ fn apply_dns_macos(app: &AppHandle, servers: &[String], _profile_id: &str) -> Re
         msg.to_string()
     })?;
     let out = temp_path("netfix_dns", "log");
-    let dns_arg = servers.join(",");
-    run_capture_silent(&["networksetup", "-setdnsservers", &iface, &dns_arg].as_slice(), &out);
+    // Restaurar en macOS = volver a DHCP: networksetup exige la palabra
+    // literal "Empty" (documentado en `man networksetup`); pasar "" falla.
+    let dns_args: Vec<&str> = if servers.is_empty() {
+        vec!["Empty"]
+    } else {
+        servers.iter().map(|s| s.as_str()).collect()
+    };
+    let mut cmd: Vec<&str> = vec!["networksetup", "-setdnsservers", &iface];
+    cmd.extend_from_slice(&dns_args);
+    run_capture_silent(&cmd, &out);
     log(app, "success", format!("{} {iface}", tr("DNS aplicado en", "DNS applied on")));
     Ok(format!("{} {iface}", tr("DNS aplicado en", "DNS applied on")))
 }
@@ -317,17 +325,30 @@ fn windows_iface_name() -> Option<String> {
     let out = temp_path("netfix_ipcfg", "log");
     let _ = run_capture_silent(&["ipconfig"].as_slice(), &out);
     let content = read_output_file(&out);
+    windows_iface_from_ipconfig(&content)
+}
+
+/// Cabecera de adaptador en `ipconfig` (ambos idiomas):
+/// "Wireless LAN adapter Wi-Fi:" / "Adaptador de LAN inalámbrica Wi-Fi:".
+/// Las líneas de valores siempre llevan puntos ("... . . . : valor"), así que
+/// una línea que termina en ':' y no tiene puntos es una cabecera.
+fn is_ipconfig_iface_header(trimmed: &str) -> bool {
+    trimmed.ends_with(':') && !trimmed.contains('.') && trimmed.len() < 100
+}
+
+fn windows_iface_from_ipconfig(content: &str) -> Option<String> {
     let mut current_iface = String::new();
     for line in content.lines() {
         let trimmed = line.trim();
-        if trimmed.contains(':') && !trimmed.contains('.') && !trimmed.contains("DNS")
-            && !trimmed.contains("Gateway") && !trimmed.contains("Mask")
-            && !trimmed.contains("IPv4") && !trimmed.contains("DHCP")
-            && !trimmed.contains("Description") && !trimmed.contains("Physical")
-            && !trimmed.contains("DHCPv6") && trimmed.len() < 80 {
-            current_iface = trimmed.trim_end_matches(':').to_string();
+        if is_ipconfig_iface_header(trimmed) {
+            current_iface = trimmed.trim_end_matches(':').trim().to_string();
+            continue;
         }
-        if trimmed.starts_with("IPv4 Address") && trimmed.contains('.') {
+        // ES: "Dirección IPv4 . . . : 192.168.1.100" · EN: "IPv4 Address . . . : 192.168.1.100"
+        let low = trimmed.to_lowercase();
+        let is_ipv4 = low.contains("ipv4")
+            && (low.contains("direcci") || low.contains("address"));
+        if is_ipv4 && trimmed.contains('.') && trimmed.contains(':') && !current_iface.is_empty() {
             return Some(current_iface.clone());
         }
     }
@@ -389,16 +410,25 @@ fn windows_gateway() -> Result<String, String> {
     let out = temp_path("netfix_route", "log");
     let _ = run_capture_silent(&["ipconfig"].as_slice(), &out);
     let content = read_output_file(&out);
+    windows_gateway_from_ipconfig(&content)
+        .ok_or_else(|| tr("No se detectó gateway predeterminado", "No default gateway detected").into())
+}
+
+/// Extrae el primer gateway con valor de la salida de `ipconfig`.
+/// ES: "Puerta de enlace predeterminada . . . : 192.168.1.1"
+/// EN: "Default Gateway . . . . . . . . . . . : 192.168.1.1"
+fn windows_gateway_from_ipconfig(content: &str) -> Option<String> {
     for line in content.lines() {
-        if let Some(rest) = line.trim().strip_prefix("Default Gateway") {
-            if let Some(ip) = rest.split(':').last().map(|s| s.trim()) {
-                if !ip.is_empty() && ip.contains('.') && !ip.contains("诊断") && !ip.contains("diagnos") {
-                    return Ok(ip.to_string());
+        let low = line.to_lowercase();
+        if low.contains("default gateway") || low.contains("puerta de enlace") {
+            if let Some(ip) = line.split(':').last().map(|s| s.trim()) {
+                if !ip.is_empty() && ip.contains('.') {
+                    return Some(ip.to_string());
                 }
             }
         }
     }
-    Err(tr("No se detectó gateway predeterminado", "No default gateway detected").into())
+    None
 }
 
 fn unix_gateway() -> Result<String, String> {
@@ -468,15 +498,31 @@ fn ping_latency(app: &AppHandle, gateway: &str) -> Option<f64> {
 fn parse_avg_ping(content: &str, is_windows: bool) -> Option<f64> {
     for line in content.lines() {
         let t = line.trim();
-        let label = if is_windows { "Promedio = " } else { "rtt min/avg/max/mdev" };
-        if !t.contains(label) {
+        if is_windows {
+            // La línea real es "Mínimo = 8ms, Máximo = 12ms, Media = 10ms" (ES)
+            // o "Minimum = 8ms, Maximum = 12ms, Average = 10ms" (EN):
+            // el valor va al final, no al inicio (strip_prefix nunca matcheaba).
+            let low = t.to_lowercase();
+            for marker in ["media = ", "average = "] {
+                if let Some(pos) = low.find(marker) {
+                    let rest = &low[pos + marker.len()..];
+                    let num: String = rest
+                        .chars()
+                        .take_while(|c| c.is_ascii_digit() || *c == ',' || *c == '.')
+                        .collect();
+                    if !num.is_empty() {
+                        if let Ok(v) = num.replace(',', ".").parse::<f64>() {
+                            return Some(v);
+                        }
+                    }
+                }
+            }
             continue;
         }
-        if is_windows {
-            if let Some(rest) = t.strip_prefix("Promedio = ") {
-                return rest.trim_end_matches("ms").trim().parse::<f64>().ok();
-            }
-        } else if let Some(equals_pos) = t.find('=') {
+        if !t.contains("rtt min/avg/max/mdev") {
+            continue;
+        }
+        if let Some(equals_pos) = t.find('=') {
             let after = &t[equals_pos + 1..];
             let parts: Vec<&str> = after.split('/').collect();
             if parts.len() >= 2 {
@@ -677,5 +723,60 @@ Interface: 192.168.1.100 --- 0x3
         assert_eq!(dns_profiles().len(), 6);
         assert_eq!(dns_profiles()[0].id, "quad9");
         assert_eq!(dns_profiles()[5].id, "restore");
+    }
+
+    #[test]
+    fn gateway_english_ipconfig() {
+        let out = "Windows IP Configuration\r\n\r\nWireless LAN adapter Wi-Fi:\r\n   IPv4 Address. . . . . . . . . . . : 192.168.1.50\r\n   Subnet Mask . . . . . . . . . . . : 255.255.255.0\r\n   Default Gateway . . . . . . . . . : 192.168.1.1\r\n";
+        assert_eq!(
+            windows_gateway_from_ipconfig(out).as_deref(),
+            Some("192.168.1.1")
+        );
+    }
+
+    #[test]
+    fn gateway_spanish_ipconfig() {
+        let out = "Configuraci\u{f3}n IP de Windows\r\n\r\nAdaptador de LAN inal\u{e1}mbrica Wi-Fi:\r\n   Direcci\u{f3}n IPv4 . . . . . . . . . . . . . : 192.168.1.50\r\n   M\u{e1}scara de subred . . . . . . . . . . . . : 255.255.255.0\r\n   Puerta de enlace predeterminada . . . . . : 192.168.1.1\r\n";
+        assert_eq!(
+            windows_gateway_from_ipconfig(out).as_deref(),
+            Some("192.168.1.1")
+        );
+    }
+
+    #[test]
+    fn gateway_missing_returns_none() {
+        assert_eq!(windows_gateway_from_ipconfig(""), None);
+        let out = "Wireless LAN adapter Wi-Fi:\r\n   Media State . . . . . . . . . . . : Media disconnected\r\n";
+        assert_eq!(windows_gateway_from_ipconfig(out), None);
+    }
+
+    #[test]
+    fn iface_english_ipconfig() {
+        let out = "Windows IP Configuration\r\n\r\nWireless LAN adapter Wi-Fi:\r\n   IPv4 Address. . . . . . . . . . . : 192.168.1.50\r\n";
+        assert_eq!(
+            windows_iface_from_ipconfig(out).as_deref(),
+            Some("Wireless LAN adapter Wi-Fi")
+        );
+    }
+
+    #[test]
+    fn iface_spanish_ipconfig() {
+        let out = "Configuraci\u{f3}n IP de Windows\r\n\r\nAdaptador de LAN inal\u{e1}mbrica Wi-Fi:\r\n   Direcci\u{f3}n IPv4 . . . . . . . . . . . . . : 192.168.1.50\r\n";
+        assert_eq!(
+            windows_iface_from_ipconfig(out).as_deref(),
+            Some("Adaptador de LAN inal\u{e1}mbrica Wi-Fi")
+        );
+    }
+
+    #[test]
+    fn avg_ping_spanish_windows() {
+        let out = "Estad\u{ed}sticas de ping para 8.8.8.8:\r\n    Paquetes: enviados = 4, recibidos = 4, perdidos = 0\r\nTiempos aproximados de ida y vuelta en milisegundos:\r\n    M\u{ed}nimo = 8ms, M\u{e1}ximo = 12ms, Media = 10ms";
+        assert_eq!(parse_avg_ping(out, true), Some(10.0));
+    }
+
+    #[test]
+    fn avg_ping_english_windows() {
+        let out = "Ping statistics for 8.8.8.8:\r\n    Packets: Sent = 4, Received = 4, Lost = 0 (0% loss),\r\nApproximate round trip times in milli-seconds:\r\n    Minimum = 9ms, Maximum = 13ms, Average = 11ms";
+        assert_eq!(parse_avg_ping(out, true), Some(11.0));
     }
 }
