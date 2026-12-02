@@ -21,9 +21,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
       - uses: actions/setup-node@v4
         with:
           node-version: 20
+          cache: pnpm
 
       - uses: dtolnay/rust-toolchain@stable
 
@@ -39,8 +44,8 @@ jobs:
 
       - name: Frontend build (tsc + vite)
         run: |
-          npm install
-          npm run build
+          pnpm install --frozen-lockfile
+          pnpm run build
 
       - name: Rust tests
         run: cargo test --release

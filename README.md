@@ -95,17 +95,17 @@ netfix/
 ## Build from source
 
 ```bash
-# Prereqs: Node ≥ 18, Rust, platform deps (see README.es.md for the full table)
-npm install
-npm run tauri dev      # develop with hot reload
-npm run tauri build    # produce installers + portable binary
+# Prereqs: Node ≥ 18, pnpm ≥ 9, Rust, platform deps (see README.es.md for the full table)
+pnpm install
+pnpm run tauri dev      # develop with hot reload
+pnpm run tauri build    # produce installers + portable binary
 ```
 
 Run the test suite:
 
 ```bash
-npm test                    # 24 Vitest frontend tests
-cd src-tauri && cargo test  # 19 Rust unit tests
+pnpm test                    # Vitest frontend tests
+cd src-tauri && cargo test  # Rust unit tests
 ```
 
 ## Privacy & security
@@ -122,7 +122,7 @@ cd src-tauri && cargo test  # 19 Rust unit tests
 
 ## Contributing
 
-Issues and PRs welcome! Keep PRs small, run `cargo test` and `npm run build` before submitting. See [CHANGELOG.md](CHANGELOG.md) for what changed recently.
+Issues and PRs welcome! Keep PRs small, run `cargo test` and `pnpm run build` before submitting. See [CHANGELOG.md](CHANGELOG.md) for what changed recently.
 
 ## License
 

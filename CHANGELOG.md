@@ -5,6 +5,17 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 ## [Unreleased]
 
 ### Añadido
+- **Historial: soporte para Dia, Comet, Atlas y Opera Air** (tendencia 2025-2026 — el navegador se vuelve agente IA):
+  - **Dia** (The Browser Company, sucesor de Arc): Windows (`%LOCALAPPDATA%\Dia\User Data`) y macOS (`~/Library/Application Support/Dia/User Data`). Layout Chromium: se acepta `History` en `Default/` o en la raíz del perfil.
+  - **Comet** (Perplexity) y **Atlas** (OpenAI): Chromium con IA integrada; rutas por convención Chromium (`.../Comet/User Data`, `.../Atlas/User Data`). Si alguno no se detecta, confirmar la ruta real en `comet://version` / `atlas://version`.
+  - **Opera Air** (Windows): `%APPDATA%\Opera Software\Opera Air Stable`; se acepta `History` en raíz o en `Default/`.
+  - Sin builds Linux en 2026-12 (igual que Arc): no se registran candidatos en Linux.
+
+### Corregido
+- **Anti-obsolescencia: pnpm como gestor único end-to-end + versión sincronizada**:
+  - `src-tauri/tauri.conf.json`: `version` 0.12.1 → 0.12.2 (deriva frente a `package.json`/`Cargo.toml`) y `beforeDevCommand`/`beforeBuildCommand` `npm run …` → `pnpm run …`.
+  - CI (`ci.yml`), release (`release.yml`) y `.cirrus.yml`: `npm install` / `npm run build` / `npx tauri` → `pnpm install --frozen-lockfile` / `pnpm run build` / `pnpm exec tauri` (Actions con `pnpm/action-setup@v4`, `setup-node` con caché pnpm).
+  - Docs (`README.md`, `README.es.md`, `CONTRIBUTING.md`, plantilla de PR, fallback offline de `index.html`): comandos `npm …` → `pnpm …`.
 - **Historial: soporte para Zen, Arc y Opera GX** (tendencia 2025-2026):
   - **Zen Browser** (Firefox-based, en auge): Windows (`%APPDATA%\zen`), macOS (`~/Library/Application Support/zen`) y Linux (`~/.zen` + fallback XDG `~/.config/zen` para ≥1.18.6). Escaneo de perfiles a 2 niveles (cubre `Profiles/<perfil>/places.sqlite`).
   - **Arc** (Chromium): macOS (`.../Arc/User Data`, ruta verificada) y Windows (`%LOCALAPPDATA%\Arc\User Data` por convención Chromium).

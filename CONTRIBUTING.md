@@ -12,14 +12,14 @@ Thanks for your interest! NetFix is a small, focused tool — PRs that keep it t
 ## Development workflow
 
 ```bash
-# Prereqs: Node ≥ 18, Rust stable, platform deps (see README.es.md)
-npm install
-npm run tauri dev          # hot-reload development
+# Prereqs: Node ≥ 18, pnpm ≥ 9, Rust stable, platform deps (see README.es.md)
+pnpm install
+pnpm run tauri dev          # hot-reload development
 
 # Before submitting:
-cd src-tauri && cargo test # unit tests (9+)
-npm run build              # tsc + vite, zero errors
-npm run tauri build        # full release build compiles
+cd src-tauri && cargo test # unit tests
+pnpm run build              # tsc + vite, zero errors
+pnpm run tauri build        # full release build compiles
 ```
 
 ## Code guidelines
