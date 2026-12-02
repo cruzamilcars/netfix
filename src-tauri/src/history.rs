@@ -119,64 +119,120 @@ pub fn get_dns_cache() -> Result<Vec<DnsEntry>, String> {
 
 // ────────────────────────────── Navegadores ────
 
+/// Motor de almacenamiento del historial: determina dónde vive el fichero.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum BrowserKind {
+    /// Chromium: fichero `History` en `Default/` o en la raíz del perfil.
+    Chromium,
+    /// Firefox/Zen: directorio con perfiles que contienen `places.sqlite`.
+    Firefox,
+    /// Safari: fichero único `History.db`.
+    Safari,
+}
+
+struct BrowserCandidate {
+    id: &'static str,
+    label: &'static str,
+    /// Raíz del perfil (Chromium/Firefox) o fichero (Safari).
+    path: String,
+    kind: BrowserKind,
+}
+
+/// Tabla pura de candidatos por SO (sin tocar el FS: testeable).
+/// `local` = %LOCALAPPDATA% (Win), `roaming` = %APPDATA% (Win), `home` = $HOME.
+fn candidate_specs(os: &str, local: &str, roaming: &str, home: &str) -> Vec<BrowserCandidate> {
+    let mut c: Vec<BrowserCandidate> = Vec::new();
+    let mut add = |id: &'static str, label: &'static str, path: String, kind: BrowserKind| {
+        c.push(BrowserCandidate { id, label, path, kind });
+    };
+    match os {
+        "windows" => {
+            add("chrome", "Google Chrome", format!("{local}\\Google\\Chrome\\User Data"), BrowserKind::Chromium);
+            add("edge", "Microsoft Edge", format!("{local}\\Microsoft\\Edge\\User Data"), BrowserKind::Chromium);
+            add("brave", "Brave", format!("{local}\\BraveSoftware\\Brave-Browser\\User Data"), BrowserKind::Chromium);
+            // Opera vive en Roaming (%APPDATA%), no en Local: con la ruta
+            // anterior nunca se detectaba en Windows.
+            add("opera", "Opera", format!("{roaming}\\Opera Software\\Opera Stable"), BrowserKind::Chromium);
+            add("opera_gx", "Opera GX", format!("{roaming}\\Opera Software\\Opera GX Stable"), BrowserKind::Chromium);
+            add("chromium", "Chromium", format!("{local}\\Chromium\\User Data"), BrowserKind::Chromium);
+            add("vivaldi", "Vivaldi", format!("{local}\\Vivaldi\\User Data"), BrowserKind::Chromium);
+            // Arc es Chromium; si no se detecta, confirmar con arc://version
+            // (en Windows la ruta exacta varía según el canal de instalación).
+            add("arc", "Arc", format!("{local}\\Arc\\User Data"), BrowserKind::Chromium);
+            // Zen sigue el layout de Firefox (docs: %APPDATA%/zen/Profiles).
+            add("zen", "Zen Browser", format!("{roaming}\\zen"), BrowserKind::Firefox);
+        }
+        "macos" => {
+            add("chrome", "Google Chrome", format!("{home}/Library/Application Support/Google/Chrome"), BrowserKind::Chromium);
+            add("safari", "Safari", format!("{home}/Library/Safari/History.db"), BrowserKind::Safari);
+            add("firefox", "Firefox", format!("{home}/Library/Application Support/Firefox"), BrowserKind::Firefox);
+            add("edge", "Microsoft Edge", format!("{home}/Library/Application Support/Microsoft Edge"), BrowserKind::Chromium);
+            add("brave", "Brave", format!("{home}/Library/Application Support/BraveSoftware/Brave-Browser"), BrowserKind::Chromium);
+            add("arc", "Arc", format!("{home}/Library/Application Support/Arc/User Data"), BrowserKind::Chromium);
+            add("zen", "Zen Browser", format!("{home}/Library/Application Support/zen"), BrowserKind::Firefox);
+        }
+        _ => {
+            add("chrome", "Google Chrome", format!("{home}/.config/google-chrome"), BrowserKind::Chromium);
+            add("chromium", "Chromium", format!("{home}/.config/chromium"), BrowserKind::Chromium);
+            add("firefox", "Firefox", format!("{home}/.mozilla/firefox"), BrowserKind::Firefox);
+            add("brave", "Brave", format!("{home}/.config/BraveSoftware/Brave-Browser"), BrowserKind::Chromium);
+            add("edge", "Microsoft Edge", format!("{home}/.config/microsoft-edge"), BrowserKind::Chromium);
+            // Zen pre-XDG (~/.zen) y XDG (≥1.18.6: ~/.config/zen); gana la primera existente.
+            add("zen", "Zen Browser", format!("{home}/.zen"), BrowserKind::Firefox);
+            add("zen", "Zen Browser", format!("{home}/.config/zen"), BrowserKind::Firefox);
+        }
+    }
+    c
+}
+
+/// Localiza el fichero `History` de un perfil Chromium: la mayoría usa
+/// `Default/History`, pero Opera/Opera GX lo guardan en la raíz del perfil.
+fn resolve_chromium_history(root: &Path) -> Option<PathBuf> {
+    let def = root.join("Default").join("History");
+    if def.is_file() {
+        return Some(def);
+    }
+    let flat = root.join("History");
+    if flat.is_file() {
+        return Some(flat);
+    }
+    None
+}
+
 fn browsers() -> Vec<BrowserInfo> {
-    let mut out = Vec::new();
+    let local = std::env::var("LOCALAPPDATA").unwrap_or_default();
+    let roaming = std::env::var("APPDATA").unwrap_or_default();
     let home = dirs_home();
+    let mut out = Vec::new();
 
-    #[cfg(target_os = "windows")]
-    {
-        let local = std::env::var("LOCALAPPDATA").unwrap_or_default();
-        let candidates = [
-            ("chrome", "Google Chrome", format!("{}\\Google\\Chrome\\User Data", local)),
-            ("edge", "Microsoft Edge", format!("{}\\Microsoft\\Edge\\User Data", local)),
-            ("brave", "Brave", format!("{}\\BraveSoftware\\Brave-Browser\\User Data", local)),
-            ("opera", "Opera", format!("{}\\Opera Software\\Opera Stable", local)),
-            ("chromium", "Chromium", format!("{}\\Chromium\\User Data", local)),
-            ("vivaldi", "Vivaldi", format!("{}\\Vivaldi\\User Data", local)),
-        ];
-        for (id, label, dir) in candidates {
-            if Path::new(&format!("{dir}\\Default\\History")).exists() {
-                out.push(BrowserInfo { id: id.into(), label: label.into(), path: format!("{dir}\\Default\\History") });
-            }
+    for c in candidate_specs(std::env::consts::OS, &local, &roaming, &home) {
+        // Gana la primera raíz existente por id (p. ej. Zen: ~/.zen antes que ~/.config/zen).
+        if out.iter().any(|b: &BrowserInfo| b.id == c.id) {
+            continue;
         }
-        // Edge/Chrome usan "Default" o perfiles numerados; el primero basta para el historial principal.
-    }
-
-    #[cfg(target_os = "macos")]
-    {
-        let home = dirs_home();
-        let candidates = [
-            ("chrome", "Google Chrome", format!("{home}/Library/Application Support/Google/Chrome/Default/History")),
-            ("safari", "Safari", format!("{home}/Library/Safari/History.db")),
-            ("firefox", "Firefox", format!("{home}/Library/Application Support/Firefox")),
-            ("edge", "Microsoft Edge", format!("{home}/Library/Application Support/Microsoft Edge/Default/History")),
-            ("brave", "Brave", format!("{home}/Library/Application Support/BraveSoftware/Brave-Browser/Default/History")),
-        ];
-        for (id, label, path) in candidates {
-            if Path::new(&path).exists() {
-                out.push(BrowserInfo { id: id.into(), label: label.into(), path });
+        match c.kind {
+            BrowserKind::Chromium => {
+                if let Some(file) = resolve_chromium_history(Path::new(&c.path)) {
+                    out.push(BrowserInfo {
+                        id: c.id.into(),
+                        label: c.label.into(),
+                        path: file.display().to_string(),
+                    });
+                }
+            }
+            BrowserKind::Firefox => {
+                if Path::new(&c.path).is_dir() {
+                    out.push(BrowserInfo { id: c.id.into(), label: c.label.into(), path: c.path });
+                }
+            }
+            BrowserKind::Safari => {
+                if Path::new(&c.path).exists() {
+                    out.push(BrowserInfo { id: c.id.into(), label: c.label.into(), path: c.path });
+                }
             }
         }
     }
 
-    #[cfg(target_os = "linux")]
-    {
-        let home = dirs_home();
-        let candidates = [
-            ("chrome", "Google Chrome", format!("{home}/.config/google-chrome/Default/History")),
-            ("chromium", "Chromium", format!("{home}/.config/chromium/Default/History")),
-            ("firefox", "Firefox", format!("{home}/.mozilla/firefox")),
-            ("brave", "Brave", format!("{home}/.config/BraveSoftware/Brave-Browser/Default/History")),
-            ("edge", "Microsoft Edge", format!("{home}/.config/microsoft-edge/Default/History")),
-        ];
-        for (id, label, path) in candidates {
-            if Path::new(&path).exists() {
-                out.push(BrowserInfo { id: id.into(), label: label.into(), path });
-            }
-        }
-    }
-
-    let _ = home;
     out
 }
 
@@ -257,6 +313,8 @@ fn open_read_only(path: &Path) -> Result<Connection, String> {
     .map_err(|e| format!("No se pudo abrir {}: {e}", path.display()))
 }
 
+/// Lee el `History` de Chromium desde una copia temporal (fichero resuelto
+/// por [`resolve_chromium_history`]: `Default/History` u `History` en raíz).
 fn chromium_history(path: &Path, label: &str) -> Result<Vec<BrowserEntry>, String> {
     let copy = snapshot_db(path)?;
     let conn = open_read_only(&copy.path)?;
@@ -323,18 +381,43 @@ fn chrono_naive_from_secs(secs: i64) -> Option<String> {
     ))
 }
 
-fn firefox_history(path: &Path, label: &str) -> Result<Vec<BrowserEntry>, String> {
-    // Recorre perfiles del directorio de Firefox
-    let mut all = Vec::new();
-    let mut profile_dirs = Vec::new();
-    if let Ok(entries) = fs::read_dir(path) {
+/// Busca directorios de perfil con `places.sqlite` hasta 2 niveles bajo la
+/// raíz (Firefox: `<raíz>/<perfil>/`; Zen: `<raíz>/<perfil>/` o
+/// `<raíz>/Profiles/<perfil>/`). Ordenado para resultados deterministas.
+fn collect_places_dirs(root: &Path, out: &mut Vec<PathBuf>) {
+    let mut level1: Vec<PathBuf> = Vec::new();
+    if let Ok(entries) = fs::read_dir(root) {
         for entry in entries.flatten() {
             let p = entry.path();
-            if p.is_dir() && p.join("places.sqlite").exists() {
-                profile_dirs.push(p);
+            if p.is_dir() {
+                level1.push(p);
             }
         }
     }
+    level1.sort();
+    for dir in &level1 {
+        if dir.join("places.sqlite").is_file() {
+            out.push(dir.clone());
+        } else if let Ok(entries) = fs::read_dir(dir) {
+            let mut level2: Vec<PathBuf> = entries
+                .flatten()
+                .map(|e| e.path())
+                .filter(|p| p.is_dir() && p.join("places.sqlite").is_file())
+                .collect();
+            level2.sort();
+            out.extend(level2);
+        }
+        if out.len() >= 20 {
+            break;
+        }
+    }
+}
+
+fn firefox_history(path: &Path, label: &str) -> Result<Vec<BrowserEntry>, String> {
+    // Recorre perfiles del directorio (Firefox, Zen y derivados)
+    let mut all = Vec::new();
+    let mut profile_dirs = Vec::new();
+    collect_places_dirs(path, &mut profile_dirs);
     if profile_dirs.is_empty() {
         return Ok(all);
     }
@@ -434,10 +517,10 @@ pub fn browser_history(browser_id: String) -> Result<Vec<BrowserEntry>, String> 
         .ok_or_else(|| "Navegador no encontrado".to_string())?;
 
     match info.id.as_str() {
-        "chrome" | "edge" | "brave" | "opera" | "chromium" | "vivaldi" => {
+        "chrome" | "edge" | "brave" | "opera" | "opera_gx" | "arc" | "chromium" | "vivaldi" => {
             chromium_history(Path::new(&info.path), &info.label)
         }
-        "firefox" => firefox_history(Path::new(&info.path), &info.label),
+        "firefox" | "zen" => firefox_history(Path::new(&info.path), &info.label),
         "safari" => safari_history(Path::new(&info.path), &info.label),
         _ => Err("Navegador no soportado".into()),
     }
@@ -453,9 +536,15 @@ pub fn delete_browser_history(browser_id: String) -> Result<(), String> {
         .ok_or_else(|| "Navegador no encontrado".to_string())?;
 
     let mut targets = vec![PathBuf::from(&info.path)];
+    // Los sidecars (-wal/-shm/-journal) viven junto al fichero: se usa el
+    // nombre completo (antes `file_stem` rompía los de Safari: `History.db-wal`).
+    let file_name = Path::new(&info.path)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("History");
     if let Some(parent) = Path::new(&info.path).parent() {
         for suffix in ["-wal", "-shm", "-journal"] {
-            let p = parent.join(format!("{}{}", file_stem(info.path.as_str()), suffix));
+            let p = parent.join(format!("{}{}", file_name, suffix));
             if p.exists() {
                 targets.push(p);
             }
@@ -474,13 +563,6 @@ pub fn delete_browser_history(browser_id: String) -> Result<(), String> {
         }
     }
     Ok(())
-}
-
-fn file_stem(path: &str) -> &str {
-    Path::new(path)
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .unwrap_or("History")
 }
 
 // ────────────────────────────── Tests ────
@@ -527,5 +609,97 @@ mod tests {
             safari_time_to_iso(0),
             chrono_naive_from_secs(978_307_200)
         );
+    }
+
+    fn spec_path<'a>(specs: &'a [BrowserCandidate], id: &str) -> Option<&'a str> {
+        specs.iter().find(|c| c.id == id).map(|c| c.path.as_str())
+    }
+
+    #[test]
+    fn specs_windows_opera_en_roaming_y_nuevos() {
+        let specs = candidate_specs("windows", "C:\\L", "C:\\R", "C:\\H");
+        // Bug corregido: Opera vive en Roaming, nunca en Local.
+        let opera = spec_path(&specs, "opera").unwrap();
+        assert!(opera.starts_with("C:\\R\\Opera Software\\Opera Stable"), "{opera}");
+        assert!(!opera.starts_with("C:\\L"), "Opera no vive en LocalAppData: {opera}");
+        assert!(spec_path(&specs, "opera_gx").unwrap().contains("Opera GX Stable"));
+        assert!(spec_path(&specs, "arc").is_some());
+        assert!(spec_path(&specs, "zen").is_some());
+        assert!(spec_path(&specs, "chrome").unwrap().contains("Chrome"));
+    }
+
+    #[test]
+    fn specs_macos_arc_y_zen_sin_gx() {
+        let specs = candidate_specs("macos", "", "", "/Users/ana");
+        assert_eq!(
+            spec_path(&specs, "arc").unwrap(),
+            "/Users/ana/Library/Application Support/Arc/User Data"
+        );
+        assert!(spec_path(&specs, "zen").unwrap().contains("/zen"));
+        assert!(spec_path(&specs, "opera_gx").is_none(), "GX es Windows-first");
+    }
+
+    #[test]
+    fn specs_linux_zen_xdg_fallback_y_sin_arc() {
+        let specs = candidate_specs("linux", "", "", "/home/ana");
+        let paths: Vec<&str> = specs.iter().filter(|c| c.id == "zen").map(|c| c.path.as_str()).collect();
+        assert_eq!(paths.len(), 2, "Zen: ~/.zen + fallback XDG ~/.config/zen");
+        assert!(paths[0].ends_with("/.zen"), "{}", paths[0]);
+        assert!(paths[1].ends_with("/.config/zen"), "{}", paths[1]);
+        assert!(specs.iter().all(|c| c.id != "arc"), "Arc no tiene build Linux");
+    }
+
+    fn unique_tmp(suffix: &str) -> PathBuf {
+        use std::time::{SystemTime, UNIX_EPOCH};
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        std::env::temp_dir().join(format!("netfix_t_{nanos}_{suffix}"))
+    }
+
+    #[test]
+    fn chromium_history_prefiere_default_y_acepta_raiz() {
+        let root = unique_tmp("chromium");
+        let def = root.join("Default");
+        fs::create_dir_all(&def).unwrap();
+        fs::write(root.join("History"), b"x").unwrap();
+        fs::write(def.join("History"), b"x").unwrap();
+        // Opera/Opera GX guardan History en la raíz; el resto en Default/.
+        assert_eq!(resolve_chromium_history(&root).unwrap(), def.join("History"));
+        fs::remove_file(def.join("History")).unwrap();
+        assert_eq!(resolve_chromium_history(&root).unwrap(), root.join("History"));
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn chromium_history_sin_fichero() {
+        let root = unique_tmp("empty");
+        fs::create_dir_all(&root).unwrap();
+        assert!(resolve_chromium_history(&root).is_none());
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn firefox_encuentra_places_a_dos_niveles() {
+        // Layout Zen Windows: <raíz>/Profiles/<perfil>/places.sqlite
+        let root = unique_tmp("zen");
+        let prof = root.join("Profiles").join("abc123.default");
+        fs::create_dir_all(&prof).unwrap();
+        let db = prof.join("places.sqlite");
+        let conn = Connection::open(&db).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE moz_places (id INTEGER PRIMARY KEY, url TEXT, title TEXT);
+             CREATE TABLE moz_historyvisits (id INTEGER PRIMARY KEY, place_id INTEGER, visit_date INTEGER);
+             INSERT INTO moz_places VALUES (1,'https://ejemplo.test/','Ejemplo');
+             INSERT INTO moz_historyvisits VALUES (1,1,1700000000000000);",
+        )
+        .unwrap();
+        drop(conn);
+        let got = firefox_history(&root, "Zen").unwrap();
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].url, "https://ejemplo.test/");
+        assert_eq!(got[0].last_visit.as_deref(), Some("2023-11-14 22:13:20"));
+        fs::remove_dir_all(&root).unwrap();
     }
 }

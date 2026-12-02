@@ -11,7 +11,7 @@ Herramienta de escritorio de código abierto (MIT) para **diagnosticar y reinici
 | **Acciones** | Renovar IP, limpiar caché DNS y reseteo profundo de red |
 | **Diagnóstico** | Estado de red (interfaces, IP, gateway, DNS), ping, traceroute y consulta DNS |
 | **Monitor** | Tráfico en vivo: conexiones por aplicación, destinos remotos, totales Rx/Tx y terminar procesos |
-| **Historial** | Caché DNS del sistema y historial local de Chrome, Edge, Brave, Opera, Chromium, Firefox y Safari (ver y borrar) |
+| **Historial** | Caché DNS del sistema y historial local de Chrome, Edge, Brave, Opera, Opera GX, Arc, Zen, Chromium, Firefox y Safari (ver y borrar) |
 | **Prioridad** | QoS: marcar el tráfico de un programa como prioritario (DSCP 46 en Windows, HTB+cgroup en Linux) |
 
 ## Acciones
