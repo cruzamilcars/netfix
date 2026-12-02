@@ -36,7 +36,7 @@ Every IT person and gamer knows this ritual: open 6 browser tabs, run `ipconfig 
 |---|---|---|---|
 | Fix broken connectivity (IP/DNS/Winsock) | ✓ but memorize 10+ commands | ✗ | ✓ one click, auto-elevated |
 | See **which app** is using the network | `netstat -bno` (admin) + Task Manager | ✓ steep learning curve | ✓ live table, kill button |
-| Read browser history from local DBs | manual SQLite spelunking | ✗ | ✓ Chrome/Edge/Brave/Opera/Firefox/Safari |
+| Read browser history from local DBs | manual SQLite spelunking | ✗ | ✓ Chrome/Edge/Brave/Opera(+GX)/Arc/Zen/Firefox/Safari |
 | Prioritize an app's traffic (QoS/DSCP) | GPO editor or `tc` black magic | ✗ | ✓ one input + button |
 | Install size | — | 100+ MB | **~6 MB portable exe** |
 | Sends data anywhere | — | — | **No. 100% local, MIT** |
@@ -56,7 +56,7 @@ That's it. Admin elevation (UAC / osascript / polkit) is requested automatically
 | **Actions** | Renew IP · Flush DNS · Deep reset (Winsock + TCP/IP) — with per-OS command plans |
 | **Diagnostics** | Active interfaces (IP/gateway/DNS/MAC), ping with latency stats, **live-streaming traceroute**, DNS lookup — with Linux fallbacks (`tracepath`, `host`, `getent`) |
 | **Monitor** | Per-app connections + remote endpoints, interface Rx/Tx totals with **live speed (↓/↑ per second)**, kill any process from the table |
-| **History** | System DNS cache + local history of Chrome, Edge, Brave, Opera, Chromium, Vivaldi, Firefox and Safari (read-only copy → works even while the browser is open), filter, export to CSV, delete |
+| **History** | System DNS cache + local history of Chrome, Edge, Brave, Opera, Opera GX, Arc, Zen, Chromium, Vivaldi, Firefox and Safari (read-only copy → works even while the browser is open), filter, export to CSV, delete |
 | **Priority** | QoS per app: DSCP 46 policy via native `New-NetQosPolicy` (Windows), HTB + cgroup (Linux, experimental) |
 
 Plus: exportable diagnostics report (`.txt`), copyable console (`Ctrl+Shift+C`), tab shortcuts (`Ctrl+1..5`), sortable monitor columns, window size/position remembered, single-instance.

@@ -231,8 +231,8 @@ const STRINGS = {
     "This browser's local history database will be deleted. If it is open it will fail: close it first. This cannot be undone.",
   ],
   "card.browsers.desc": [
-    "Bases locales de Chrome, Edge, Brave, Opera, Chromium, Firefox y Safari (se leen en modo solo-lectura). El modo incógnito no deja historial.",
-    "Local Chrome, Edge, Brave, Opera, Chromium, Firefox and Safari databases (read-only). Incognito mode leaves no history.",
+    "Bases locales de Chrome, Edge, Brave, Opera, Opera GX, Arc, Zen, Chromium, Firefox y Safari (se leen en modo solo-lectura). El modo incógnito no deja historial.",
+    "Local Chrome, Edge, Brave, Opera, Opera GX, Arc, Zen, Chromium, Firefox and Safari databases (read-only). Incognito mode leaves no history.",
   ],
   "row.system": ["Sistema", "System"],
   "row.no_iface": ["Sin interfaces activas detectadas", "No active interfaces detected"],

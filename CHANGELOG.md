@@ -2,6 +2,18 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
+## [Unreleased]
+
+### Añadido
+- **Historial: soporte para Zen, Arc y Opera GX** (tendencia 2025-2026):
+  - **Zen Browser** (Firefox-based, en auge): Windows (`%APPDATA%\zen`), macOS (`~/Library/Application Support/zen`) y Linux (`~/.zen` + fallback XDG `~/.config/zen` para ≥1.18.6). Escaneo de perfiles a 2 niveles (cubre `Profiles/<perfil>/places.sqlite`).
+  - **Arc** (Chromium): macOS (`.../Arc/User Data`, ruta verificada) y Windows (`%LOCALAPPDATA%\Arc\User Data` por convención Chromium).
+  - **Opera GX** (Windows): `%APPDATA%\Opera Software\Opera GX Stable`; se acepta `History` en raíz o en `Default/`.
+
+### Corregido
+- **Historial: Opera nunca se detectaba en Windows** — buscaba el perfil en LocalAppData y Opera vive en Roaming (`%APPDATA%\Opera Software\Opera Stable`).
+- **Historial: sidecars de borrado en Safari** — se usaba `file_stem` y generaba `History-wal` en vez de `History.db-wal`; ahora se usa el nombre completo del fichero.
+
 ## [0.12.2] — 2026-11-30
 
 ### Corregido
