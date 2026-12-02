@@ -51,21 +51,22 @@ sudo apt update && sudo apt install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsv
 ## Desarrollo
 
 ```bash
-npm install            # instala dependencias del frontend
-npm run tauri dev      # lanza la app en modo desarrollo (hot reload)
+# Prereqs: Node ≥ 18, pnpm ≥ 9, Rust, platform deps (ver tabla completa abajo)
+pnpm install            # instala dependencias del frontend
+pnpm run tauri dev      # lanza la app en modo desarrollo (hot reload)
 ```
 
 ## Compilar para distribución
 
 ```bash
 # Windows → NetFix.exe + instalador NSIS (+ MSI)
-npm run tauri build
+pnpm run tauri build
 
 # macOS → NetFix.app + NetFix.dmg
-npm run tauri build -- --bundles app,dmg
+pnpm run tauri build -- --bundles app,dmg
 
 # Linux → .deb + .rpm + .AppImage (portátil)
-npm run tauri build -- --bundles appimage,deb,rpm
+pnpm run tauri build -- --bundles appimage,deb,rpm
 ```
 
 Artefactos portátiles (descargar y ejecutar, sin instalación):

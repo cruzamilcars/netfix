@@ -159,6 +159,15 @@ fn candidate_specs(os: &str, local: &str, roaming: &str, home: &str) -> Vec<Brow
             // Arc es Chromium; si no se detecta, confirmar con arc://version
             // (en Windows la ruta exacta varía según el canal de instalación).
             add("arc", "Arc", format!("{local}\\Arc\\User Data"), BrowserKind::Chromium);
+            // Ola 2025-2026 (navegador como agente IA): Dia es el sucesor de Arc
+            // (The Browser Company); Comet (Perplexity) y Atlas (OpenAI) siguen
+            // la convención Chromium. Si alguno no se detecta, confirmar su ruta
+            // real en dia://version, comet://version o atlas://version.
+            add("dia", "Dia", format!("{local}\\Dia\\User Data"), BrowserKind::Chromium);
+            add("comet", "Comet", format!("{local}\\Comet\\User Data"), BrowserKind::Chromium);
+            add("atlas", "Atlas", format!("{local}\\Atlas\\User Data"), BrowserKind::Chromium);
+            // Opera Air convive con Opera/Opera GX en Roaming.
+            add("opera_air", "Opera Air", format!("{roaming}\\Opera Software\\Opera Air Stable"), BrowserKind::Chromium);
             // Zen sigue el layout de Firefox (docs: %APPDATA%/zen/Profiles).
             add("zen", "Zen Browser", format!("{roaming}\\zen"), BrowserKind::Firefox);
         }
@@ -169,9 +178,15 @@ fn candidate_specs(os: &str, local: &str, roaming: &str, home: &str) -> Vec<Brow
             add("edge", "Microsoft Edge", format!("{home}/Library/Application Support/Microsoft Edge"), BrowserKind::Chromium);
             add("brave", "Brave", format!("{home}/Library/Application Support/BraveSoftware/Brave-Browser"), BrowserKind::Chromium);
             add("arc", "Arc", format!("{home}/Library/Application Support/Arc/User Data"), BrowserKind::Chromium);
+            // Ola 2025-2026 (Dia/Comet/Atlas nacen Mac-first, layout Chromium).
+            add("dia", "Dia", format!("{home}/Library/Application Support/Dia/User Data"), BrowserKind::Chromium);
+            add("comet", "Comet", format!("{home}/Library/Application Support/Comet/User Data"), BrowserKind::Chromium);
+            add("atlas", "Atlas", format!("{home}/Library/Application Support/Atlas/User Data"), BrowserKind::Chromium);
             add("zen", "Zen Browser", format!("{home}/Library/Application Support/zen"), BrowserKind::Firefox);
         }
         _ => {
+            // Dia/Comet/Atlas/Arc/Opera Air no tienen build Linux (2026-12);
+            // Zen sí (pre-XDG ~/.zen + XDG ≥1.18.6 ~/.config/zen).
             add("chrome", "Google Chrome", format!("{home}/.config/google-chrome"), BrowserKind::Chromium);
             add("chromium", "Chromium", format!("{home}/.config/chromium"), BrowserKind::Chromium);
             add("firefox", "Firefox", format!("{home}/.mozilla/firefox"), BrowserKind::Firefox);
@@ -517,7 +532,8 @@ pub fn browser_history(browser_id: String) -> Result<Vec<BrowserEntry>, String> 
         .ok_or_else(|| "Navegador no encontrado".to_string())?;
 
     match info.id.as_str() {
-        "chrome" | "edge" | "brave" | "opera" | "opera_gx" | "arc" | "chromium" | "vivaldi" => {
+        "chrome" | "edge" | "brave" | "opera" | "opera_gx" | "opera_air" | "arc" | "dia"
+        | "comet" | "atlas" | "chromium" | "vivaldi" => {
             chromium_history(Path::new(&info.path), &info.label)
         }
         "firefox" | "zen" => firefox_history(Path::new(&info.path), &info.label),
@@ -637,6 +653,7 @@ mod tests {
         );
         assert!(spec_path(&specs, "zen").unwrap().contains("/zen"));
         assert!(spec_path(&specs, "opera_gx").is_none(), "GX es Windows-first");
+        assert!(spec_path(&specs, "opera_air").is_none(), "Air es Windows-first");
     }
 
     #[test]
@@ -647,6 +664,39 @@ mod tests {
         assert!(paths[0].ends_with("/.zen"), "{}", paths[0]);
         assert!(paths[1].ends_with("/.config/zen"), "{}", paths[1]);
         assert!(specs.iter().all(|c| c.id != "arc"), "Arc no tiene build Linux");
+    }
+
+    #[test]
+    fn specs_windows_ola_ia_2026_dia_comet_atlas_air() {
+        let specs = candidate_specs("windows", "C:\\L", "C:\\R", "C:\\H");
+        // Dia (sucesor de Arc), Comet (Perplexity) y Atlas (OpenAI): layout Chromium.
+        let dia = spec_path(&specs, "dia").unwrap();
+        assert!(dia.ends_with("Dia\\User Data"), "{dia}");
+        assert!(spec_path(&specs, "comet").unwrap().contains("Comet"));
+        assert!(spec_path(&specs, "atlas").unwrap().contains("Atlas"));
+        // Opera Air convive con Opera/Opera GX en Roaming.
+        let air = spec_path(&specs, "opera_air").unwrap();
+        assert!(air.starts_with("C:\\R\\Opera Software\\Opera Air Stable"), "{air}");
+        assert!(!air.starts_with("C:\\L"), "Air no vive en LocalAppData: {air}");
+    }
+
+    #[test]
+    fn specs_macos_dia_comet_atlas() {
+        let specs = candidate_specs("macos", "", "", "/Users/ana");
+        assert_eq!(
+            spec_path(&specs, "dia").unwrap(),
+            "/Users/ana/Library/Application Support/Dia/User Data"
+        );
+        assert!(spec_path(&specs, "comet").unwrap().contains("/Comet/User Data"));
+        assert!(spec_path(&specs, "atlas").unwrap().contains("/Atlas/User Data"));
+    }
+
+    #[test]
+    fn specs_linux_sin_ola_ia_2026() {
+        let specs = candidate_specs("linux", "", "", "/home/ana");
+        for id in ["dia", "comet", "atlas", "opera_air"] {
+            assert!(spec_path(&specs, id).is_none(), "{id} no tiene build Linux");
+        }
     }
 
     fn unique_tmp(suffix: &str) -> PathBuf {

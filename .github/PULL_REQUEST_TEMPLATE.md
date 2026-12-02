@@ -5,7 +5,7 @@
 ## How was it tested?
 
 - [ ] `cargo test --release` (src-tauri) passes
-- [ ] `npm run build` passes with zero errors
+- [ ] `pnpm run build` passes with zero errors
 - [ ] Manually verified on: Windows / macOS / Linux
 
 ## Notes for reviewers
