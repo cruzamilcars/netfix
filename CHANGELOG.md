@@ -5,6 +5,9 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 ## [Unreleased]
 
 ### Añadido
+- **Wi-Fi: generación (Wi-Fi 7) y nivel de seguridad** (tendencia 2024-2026 — el Wi-Fi 7 llega al hogar):
+  - La tarjeta Wi-Fi muestra la generación normalizada junto al tipo de radio crudo (`802.11be` → **Wi-Fi 7**, `802.11ax` → **Wi-Fi 6/6E**, `802.11ac` → **5**, `802.11n` → **4**) y el nivel de seguridad junto a la autenticación (WPA3 → *Muy segura*, WPA2 → *Segura*, WPA/OWE → *Mejorable*, WEP → *Débil*, abierta → *Abierta*), en ES/EN e incluido en el informe exportado.
+  - Windows 11 24H2 ya reporta `802.11be` en `netsh` pero el usuario no sabe qué significa; ahora NetFix se lo dice. Sin cambios en `index.html`: el render es dinámico.
 - **Escudo: perfiles DNS 2026 — privacidad y anti-anuncios** (tendencia 2024-2026: el DNS se vuelve capa de privacidad):
   - **AdGuard DNS** (`94.140.14.14` / `94.140.15.15`): bloqueo de anuncios y trackers a nivel DNS, sin cuenta.
   - **AdGuard Family** (`94.140.14.15` / `94.140.15.16`): AdGuard + filtro familiar y anti-malware.
@@ -17,6 +20,10 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
   - Sin builds Linux en 2026-12 (igual que Arc): no se registran candidatos en Linux.
 
 ### Corregido
+- **Anti-obsolescencia: blindaje de estándares Wi-Fi futuros**:
+  - `802.11bn` ya mapea a **Wi-Fi 8 (previsto, ~2028)**; cualquier estándar futuro no reconocido devuelve `None` y la UI muestra el valor crudo en vez de romper.
+  - Marcadores con prefijo `11` (`11be`, `11ax`…) para no confundir `be`/`ax` con subcadenas de otras palabras (`Ethernet` → `None`, testeado).
+  - 4 tests Rust nuevos (mapeo de generaciones, no-falsos-positivos, niveles de seguridad, enriquecido end-to-end desde salida `netsh`); total Rust: 52.
 - **Anti-obsolescencia: CI al día + blindaje de perfiles DNS**:
   - `ci.yml` / `release.yml`: `actions/checkout@v4` → `v5`, `actions/setup-node@v4` → `v5`, `node-version: 20` → `22` (Node 20 EOL abril-2026; 22 LTS activo), `ubuntu-22.04` → `ubuntu-24.04`.
   - `shield.rs`: validador puro `is_valid_ipv4_server()` + test `dns_profiles_sin_deriva` (ids únicos, IPs v4 válidas, etiquetas ES/EN no vacías, `restore` último vacío) — cualquier perfil futuro malformado rompe el build en vez de llegar a producción.

@@ -9,7 +9,7 @@ export interface LogEvent { level: LogLevel; message: string; }
 export interface OsInfo { name: string; detail: string; }
 export interface NetInterface { name: string; mac: string | null; ipv4: string[]; gateway: string[]; dns: string[]; }
 export interface NetworkInfo { os: string; interfaces: NetInterface[]; }
-export interface WifiInfo { connected: boolean; ssid: string | null; bssid: string | null; signal_percent: number | null; signal_dbm: number | null; channel: string | null; band: string | null; radio_type: string | null; auth: string | null; tx_rate_mbps: number | null; rx_rate_mbps: number | null; }
+export interface WifiInfo { connected: boolean; ssid: string | null; bssid: string | null; signal_percent: number | null; signal_dbm: number | null; channel: string | null; band: string | null; radio_type: string | null; wifi_generation: string | null; auth: string | null; security_level: string | null; tx_rate_mbps: number | null; rx_rate_mbps: number | null; }
 export interface WifiPassword { ssid: string; password: string | null; }
 export interface PingResult { output: string; packets_received: number | null; avg_ms: number | null; }
 export interface AppTraffic { pid: number; name: string; connections: number; remote: string; rx: number; tx: number; }

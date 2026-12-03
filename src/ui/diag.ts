@@ -133,10 +133,22 @@ function renderWifiInfo(box: HTMLDivElement, w: WifiInfo): void {
   if (w.signal_percent != null) box.append(cardRow(t("row.signal"), `${w.signal_percent}%`));
   if (w.signal_dbm != null) box.append(cardRow(t("row.signal"), `${w.signal_dbm} dBm`));
   box.append(cardRow(t("row.channel"), [w.channel, w.band].filter(Boolean).join(" · ") || "—"));
-  if (w.radio_type) box.append(cardRow("Radio", w.radio_type));
-  if (w.auth) box.append(cardRow(t("row.security"), w.auth));
+  if (w.radio_type) box.append(cardRow("Radio", w.wifi_generation ? `${w.radio_type} · ${w.wifi_generation}` : w.radio_type));
+  else if (w.wifi_generation) box.append(cardRow(t("wifi.gen"), w.wifi_generation));
+  if (w.auth) box.append(cardRow(t("row.security"), w.security_level ? `${w.auth} · ${secLabel(w.security_level)}` : w.auth));
   if (w.rx_rate_mbps != null || w.tx_rate_mbps != null) box.append(cardRow(t("row.speed"), `${w.rx_rate_mbps ?? "?"} ↓ / ${w.tx_rate_mbps ?? "?"} ↑ Mbps`));
-  diagAdd(`Wi-Fi ${w.ssid ?? ""}`, `Señal: ${w.signal_percent != null ? w.signal_percent + "%" : w.signal_dbm + " dBm"} · Canal: ${w.channel ?? "—"} · ${w.band ?? ""} · ${w.radio_type ?? ""} · ${w.auth ?? ""}`);
+  diagAdd(`Wi-Fi ${w.ssid ?? ""}`, `Señal: ${w.signal_percent != null ? w.signal_percent + "%" : w.signal_dbm + " dBm"} · Canal: ${w.channel ?? "—"} · ${w.band ?? ""} · ${w.radio_type ?? ""}${w.wifi_generation ? ` (${w.wifi_generation})` : ""} · ${w.auth ?? ""}${w.security_level ? ` [${secLabel(w.security_level)}]` : ""}`);
+}
+
+function secLabel(level: string): string {
+  switch (level) {
+    case "best": return t("wifi.sec.best");
+    case "good": return t("wifi.sec.good");
+    case "fair": return t("wifi.sec.fair");
+    case "weak": return t("wifi.sec.weak");
+    case "open": return t("wifi.sec.open");
+    default: return level;
+  }
 }
 
 export async function showWifiPassword(): Promise<void> {
