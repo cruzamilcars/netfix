@@ -231,8 +231,43 @@ pub fn dns_profiles() -> Vec<DnsProfile> {
         DnsProfile { id: "cloudflare".into(), label_es: "Cloudflare (1.1.1.1) — Rápido".into(), label_en: "Cloudflare (1.1.1.1) — Fast".into(), servers: vec!["1.1.1.1".into(), "1.0.0.1".into()] },
         DnsProfile { id: "google".into(), label_es: "Google (8.8.8.8) — General".into(), label_en: "Google (8.8.8.8) — General".into(), servers: vec!["8.8.8.8".into(), "8.8.4.4".into()] },
         DnsProfile { id: "opendns".into(), label_es: "OpenDNS (208.67.222.222) — Familia".into(), label_en: "OpenDNS (208.67.222.222) — Family".into(), servers: vec!["208.67.222.222".into(), "208.67.220.220".into()] },
+        // Tendencia 2024-2026: DNS con bloqueo de anuncios/tracking y sin
+        // registros. AdGuard publica sus IPs (94.140.14.14/15); Mullvad
+        // publica 194.242.2.2/193.138.218.74 (mullvad.net/help/dns).
+        DnsProfile { id: "adguard".into(), label_es: "AdGuard (94.140.14.14) — Sin anuncios".into(), label_en: "AdGuard (94.140.14.14) — Ad Blocking".into(), servers: vec!["94.140.14.14".into(), "94.140.15.15".into()] },
+        DnsProfile { id: "adguard_family".into(), label_es: "AdGuard Family (94.140.14.15) — Familia".into(), label_en: "AdGuard Family (94.140.14.15) — Family".into(), servers: vec!["94.140.14.15".into(), "94.140.15.16".into()] },
+        DnsProfile { id: "mullvad".into(), label_es: "Mullvad (194.242.2.2) — Privado".into(), label_en: "Mullvad (194.242.2.2) — Private".into(), servers: vec!["194.242.2.2".into(), "193.138.218.74".into()] },
         DnsProfile { id: "restore".into(), label_es: "Restaurar DHCP (automático)".into(), label_en: "Restore DHCP (automatic)".into(), servers: vec![] },
     ]
+}
+
+/// Validador puro de IP literal v4 (sin resolver: solo forma `a.b.c.d`,
+/// 4 octetos 0-255). Blindaje anti-obsolescencia: cualquier perfil futuro
+/// con IP malformada lo rechaza el test `dns_profiles_sin_deriva`.
+/// Solo vive en builds de test para no añadir peso al binario.
+#[cfg(test)]
+fn is_valid_ipv4_server(s: &str) -> bool {
+    let parts: Vec<&str> = s.split('.').collect();
+    if parts.len() != 4 {
+        return false;
+    }
+    for p in parts {
+        if p.is_empty() || p.len() > 3 {
+            return false;
+        }
+        if !p.bytes().all(|b| b.is_ascii_digit()) {
+            return false;
+        }
+        // Sin ceros a la izquierda ambiguos ("01") salvo el propio "0".
+        if p.len() > 1 && p.starts_with('0') {
+            return false;
+        }
+        match p.parse::<u8>() {
+            Ok(_) => {}
+            Err(_) => return false,
+        }
+    }
+    true
 }
 
 #[tauri::command]
@@ -720,9 +755,54 @@ Interface: 192.168.1.100 --- 0x3
 
     #[test]
     fn dns_profiles_count() {
-        assert_eq!(dns_profiles().len(), 6);
+        // 2026: 5 clásicos + AdGuard + AdGuard Family + Mullvad + restore.
+        assert_eq!(dns_profiles().len(), 9);
         assert_eq!(dns_profiles()[0].id, "quad9");
-        assert_eq!(dns_profiles()[5].id, "restore");
+        assert_eq!(dns_profiles()[8].id, "restore");
+    }
+
+    #[test]
+    fn dns_profiles_2026_privacidad_antibloqueo() {
+        let profiles = dns_profiles();
+        let by_id = |id: &str| profiles.iter().find(|p| p.id == id).unwrap();
+        let adguard = by_id("adguard");
+        assert_eq!(adguard.servers, vec!["94.140.14.14", "94.140.15.15"]);
+        let family = by_id("adguard_family");
+        assert_eq!(family.servers, vec!["94.140.14.15", "94.140.15.16"]);
+        let mullvad = by_id("mullvad");
+        assert_eq!(mullvad.servers, vec!["194.242.2.2", "193.138.218.74"]);
+        for p in [adguard, family, mullvad] {
+            assert!(!p.label_es.is_empty() && !p.label_en.is_empty(), "{}", p.id);
+        }
+    }
+
+    #[test]
+    fn dns_profiles_sin_deriva() {
+        // Blindaje anti-obsolescencia: ids únicos, IPs v4 válidas, etiquetas
+        // ES/EN no vacías y `restore` último con lista vacía.
+        let profiles = dns_profiles();
+        let mut ids = std::collections::HashSet::new();
+        for p in &profiles {
+            assert!(ids.insert(p.id.clone()), "id duplicado: {}", p.id);
+            assert!(!p.label_es.is_empty(), "label_es vacío: {}", p.id);
+            assert!(!p.label_en.is_empty(), "label_en vacío: {}", p.id);
+            for s in &p.servers {
+                assert!(is_valid_ipv4_server(s), "IP inválida en {}: {s}", p.id);
+            }
+        }
+        let last = profiles.last().unwrap();
+        assert_eq!(last.id, "restore");
+        assert!(last.servers.is_empty());
+    }
+
+    #[test]
+    fn ipv4_validator_rechaza_basura() {
+        for good in ["9.9.9.9", "1.1.1.1", "94.140.14.14", "193.138.218.74", "0.0.0.0", "255.255.255.255"] {
+            assert!(is_valid_ipv4_server(good), "{good}");
+        }
+        for bad in ["", "abc", "1.1.1", "1.1.1.1.1", "999.1.1.1", "1.1.1.256", "01.1.1.1", "1.1.1.-1", "1,1,1,1", " 1.1.1.1"] {
+            assert!(!is_valid_ipv4_server(bad), "{bad}");
+        }
     }
 
     #[test]
