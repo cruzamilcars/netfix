@@ -20,7 +20,13 @@ pub struct WifiInfo {
     pub channel: Option<String>,
     pub band: Option<String>,
     pub radio_type: Option<String>,
+    /// Generación normalizada ("Wi-Fi 7", "Wi-Fi 6/6E" …) o None si no se
+    /// reconoce. Neutra al idioma: la calcula el backend con [`wifi_generation`].
+    pub wifi_generation: Option<String>,
     pub auth: Option<String>,
+    /// Código de nivel de seguridad ("best" | "good" | "fair" | "weak" | "open")
+    /// o None si no se reconoce. La etiqueta ES/EN vive en el frontend.
+    pub security_level: Option<String>,
     pub tx_rate_mbps: Option<u32>,
     pub rx_rate_mbps: Option<u32>,
 }
@@ -35,7 +41,9 @@ fn empty_info() -> WifiInfo {
         channel: None,
         band: None,
         radio_type: None,
+        wifi_generation: None,
         auth: None,
+        security_level: None,
         tx_rate_mbps: None,
         rx_rate_mbps: None,
     }
@@ -49,6 +57,89 @@ fn band_from_channel(channel: u32) -> String {
     } else {
         "6 GHz".into()
     }
+}
+
+/// Generación Wi-Fi normalizada a partir del `radio_type` crudo
+/// (netsh: "802.11be", "802.11ax" …). Tendencia 2024-2026: los routers
+/// Wi-Fi 7 (802.11be, banda 6 GHz) llegan al hogar y Windows 11 24H2 ya
+/// reporta "802.11be" — pero el usuario no sabe qué significa.
+///
+/// Los marcadores exigen el prefijo "11" para no confundir "be"/"ax" con
+/// subcadenas de otras palabras. Incluye 802.11bn (Wi-Fi 8, previsto
+/// ~2028) para que el próximo estándar no caiga en "desconocido".
+/// Devuelve etiqueta neutra al idioma para la UI, o None si no se reconoce
+/// (entonces la UI muestra el valor crudo).
+fn wifi_generation(radio: &str) -> Option<&'static str> {
+    let low = radio.to_lowercase();
+    let l = low.as_str();
+    if l.contains("11bn") || l.contains("wi-fi 8") || l.contains("wifi 8") {
+        Some("Wi-Fi 8 (previsto)")
+    } else if l.contains("11be") || l.contains("wi-fi 7") || l.contains("wifi 7") {
+        Some("Wi-Fi 7")
+    } else if l.contains("11ax") || l.contains("wi-fi 6") || l.contains("wifi 6") {
+        // 802.11ax cubre Wi-Fi 6 y 6E (misma generación, distinta banda).
+        Some("Wi-Fi 6/6E")
+    } else if l.contains("11ac") || l.contains("wi-fi 5") || l.contains("wifi 5") {
+        Some("Wi-Fi 5")
+    } else if l.contains("11n") || l.contains("wi-fi 4") || l.contains("wifi 4") {
+        Some("Wi-Fi 4")
+    } else if l.contains("11g") || l.contains("11a") || l.contains("11b") {
+        Some("Wi-Fi 3 o anterior")
+    } else {
+        None
+    }
+}
+
+/// Nivel de seguridad de la red a partir del `auth` crudo
+/// (netsh: "WPA3-Personal"; airport: "wpa2-psk", "open").
+/// Devuelve código estable para que el frontend lo etiquete en ES/EN:
+/// "best" (WPA3) | "good" (WPA2) | "fair" (WPA v1/mixto/OWE) |
+/// "weak" (WEP) | "open" (abierta). None si no se reconoce.
+fn security_assessment(auth: &str) -> Option<&'static str> {
+    let low = auth.to_lowercase();
+    let l = low.as_str();
+    if l.contains("wpa3") {
+        // Incluye transiciones WPA2/WPA3: hay WPA3, lo mejor disponible.
+        Some("best")
+    } else if l.contains("wpa2") || l.contains("wpa-2") {
+        Some("good")
+    } else if l.contains("owe") || l.contains("wpa") {
+        // WPA v1, modos mixtos sin WPA2/3, o cifrado oportunista (OWE):
+        // cifrado presente pero mejorable.
+        Some("fair")
+    } else if l.contains("wep") || l.contains("wep-") {
+        Some("weak")
+    } else if l.contains("open")
+        || l.contains("abiert")
+        || l.contains("none")
+        || l.contains("sin ")
+        || l.contains("offen")
+    {
+        Some("open")
+    } else {
+        None
+    }
+}
+
+/// Enriquece un WifiInfo ya parseado con generación y nivel de seguridad.
+/// Se aplica en [`get_wifi_info`] para las 3 plataformas (los parsers
+/// puros siguen devolviendo el struct crudo y se testean por separado).
+fn enrich_wifi_info(mut info: WifiInfo) -> WifiInfo {
+    if info.wifi_generation.is_none() {
+        info.wifi_generation = info
+            .radio_type
+            .as_deref()
+            .and_then(wifi_generation)
+            .map(str::to_string);
+    }
+    if info.security_level.is_none() {
+        info.security_level = info
+            .auth
+            .as_deref()
+            .and_then(security_assessment)
+            .map(str::to_string);
+    }
+    info
 }
 
 /// Extrae "valor" de una línea "clave : valor" (netsh/airport usan ese formato).
@@ -496,7 +587,7 @@ pub fn get_wifi_info() -> Result<WifiInfo, String> {
             if code.is_err() {
                 return Err("netsh wlan no está disponible (¿hay adaptador Wi-Fi?).".into());
             }
-            Ok(parse_netsh_wifi(&content))
+            Ok(enrich_wifi_info(parse_netsh_wifi(&content)))
         }
         RunningOs::Macos => {
             if !std::path::Path::new(AIRPORT_BIN).exists() {
@@ -508,7 +599,7 @@ pub fn get_wifi_info() -> Result<WifiInfo, String> {
             if code.is_err() || content.trim().is_empty() {
                 return Err("No se pudo consultar el estado Wi-Fi con airport.".into());
             }
-            Ok(parse_airport(&content))
+            Ok(enrich_wifi_info(parse_airport(&content)))
         }
         RunningOs::Linux => {
             let out = temp_path("netfix_iwdev", "log");
@@ -540,7 +631,7 @@ pub fn get_wifi_info() -> Result<WifiInfo, String> {
             } else {
                 String::new()
             };
-            Ok(parse_iw_link(&link_content, &info_content))
+            Ok(enrich_wifi_info(parse_iw_link(&link_content, &info_content)))
         }
         RunningOs::Other => Err("Sistema operativo no soportado".into()),
     }
@@ -649,5 +740,55 @@ Interface wlan0
         assert_eq!(info.tx_rate_mbps, Some(867));
         assert_eq!(info.channel.as_deref(), Some("44"));
         assert_eq!(info.band.as_deref(), Some("5 GHz"));
+    }
+
+    #[test]
+    fn wifi_generation_mapea_estandares_y_futuro() {
+        // Ola 2024-2026: Wi-Fi 7 (802.11be) en routers domésticos nuevos.
+        assert_eq!(wifi_generation("802.11be"), Some("Wi-Fi 7"));
+        assert_eq!(wifi_generation("802.11ax"), Some("Wi-Fi 6/6E"));
+        assert_eq!(wifi_generation("802.11ac"), Some("Wi-Fi 5"));
+        assert_eq!(wifi_generation("802.11n"), Some("Wi-Fi 4"));
+        assert_eq!(wifi_generation("802.11g"), Some("Wi-Fi 3 o anterior"));
+        // Anti-obsolescencia: 802.11bn (Wi-Fi 8, previsto ~2028) ya mapea.
+        assert_eq!(wifi_generation("802.11bn"), Some("Wi-Fi 8 (previsto)"));
+        // Insensible a mayúsculas y a alias "Wi-Fi N".
+        assert_eq!(wifi_generation("802.11BE"), Some("Wi-Fi 7"));
+        assert_eq!(wifi_generation("Wi-Fi 7"), Some("Wi-Fi 7"));
+    }
+
+    #[test]
+    fn wifi_generation_no_confunde_subcadenas_ni_desconocidos() {
+        // "be"/"ax" sueltos dentro de otras palabras no deben matchear.
+        assert_eq!(wifi_generation("Ethernet"), None);
+        assert_eq!(wifi_generation("802.11zz"), None);
+        assert_eq!(wifi_generation(""), None);
+        assert_eq!(wifi_generation("desconocido"), None);
+    }
+
+    #[test]
+    fn security_assessment_niveles_wpa3_a_abierta() {
+        assert_eq!(security_assessment("WPA3-Personal"), Some("best"));
+        assert_eq!(security_assessment("WPA2/WPA3-Transitional"), Some("best"));
+        assert_eq!(security_assessment("WPA2-Personal"), Some("good"));
+        assert_eq!(security_assessment("wpa2-psk"), Some("good"));
+        assert_eq!(security_assessment("WPA-Personal"), Some("fair"));
+        assert_eq!(security_assessment("OWE"), Some("fair"));
+        assert_eq!(security_assessment("WEP"), Some("weak"));
+        assert_eq!(security_assessment("open"), Some("open"));
+        assert_eq!(security_assessment("Abierta"), Some("open"));
+        assert_eq!(security_assessment("blah"), None);
+    }
+
+    #[test]
+    fn enrich_completa_generacion_y_nivel() {
+        let mut info = parse_netsh_wifi(
+            "    SSID                     : MiRed_7\n    Tipo de radio            : 802.11be\n    Autenticación            : WPA3-Personal\n",
+        );
+        assert!(info.connected);
+        assert_eq!(info.wifi_generation, None, "el parser puro no enriquece");
+        info = enrich_wifi_info(info);
+        assert_eq!(info.wifi_generation.as_deref(), Some("Wi-Fi 7"));
+        assert_eq!(info.security_level.as_deref(), Some("best"));
     }
 }
