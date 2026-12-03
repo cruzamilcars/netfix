@@ -19,21 +19,21 @@ jobs:
             args: --target aarch64-apple-darwin --bundles app,dmg
           - platform: macos-latest
             args: --target x86_64-apple-darwin --bundles app
-          - platform: ubuntu-22.04
+          - platform: ubuntu-24.04
             args: --bundles appimage,deb
 
     runs-on: ${{ matrix.platform }}
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - uses: pnpm/action-setup@v4
         with:
           version: 10
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
-          node-version: 20
+          node-version: 22
           cache: pnpm
 
       - uses: dtolnay/rust-toolchain@stable

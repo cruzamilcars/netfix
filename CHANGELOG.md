@@ -5,6 +5,11 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 ## [Unreleased]
 
 ### Añadido
+- **Escudo: perfiles DNS 2026 — privacidad y anti-anuncios** (tendencia 2024-2026: el DNS se vuelve capa de privacidad):
+  - **AdGuard DNS** (`94.140.14.14` / `94.140.15.15`): bloqueo de anuncios y trackers a nivel DNS, sin cuenta.
+  - **AdGuard Family** (`94.140.14.15` / `94.140.15.16`): AdGuard + filtro familiar y anti-malware.
+  - **Mullvad DNS** (`194.242.2.2` / `193.138.218.74`): sin registros, operado por Mullvad (referencia `mullvad.net/help/dns`).
+  - La UI no cambia: `shield.ts` renderiza los perfiles del backend, los 3 nuevos aparecen solos.
 - **Historial: soporte para Dia, Comet, Atlas y Opera Air** (tendencia 2025-2026 — el navegador se vuelve agente IA):
   - **Dia** (The Browser Company, sucesor de Arc): Windows (`%LOCALAPPDATA%\Dia\User Data`) y macOS (`~/Library/Application Support/Dia/User Data`). Layout Chromium: se acepta `History` en `Default/` o en la raíz del perfil.
   - **Comet** (Perplexity) y **Atlas** (OpenAI): Chromium con IA integrada; rutas por convención Chromium (`.../Comet/User Data`, `.../Atlas/User Data`). Si alguno no se detecta, confirmar la ruta real en `comet://version` / `atlas://version`.
@@ -12,6 +17,9 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
   - Sin builds Linux en 2026-12 (igual que Arc): no se registran candidatos en Linux.
 
 ### Corregido
+- **Anti-obsolescencia: CI al día + blindaje de perfiles DNS**:
+  - `ci.yml` / `release.yml`: `actions/checkout@v4` → `v5`, `actions/setup-node@v4` → `v5`, `node-version: 20` → `22` (Node 20 EOL abril-2026; 22 LTS activo), `ubuntu-22.04` → `ubuntu-24.04`.
+  - `shield.rs`: validador puro `is_valid_ipv4_server()` + test `dns_profiles_sin_deriva` (ids únicos, IPs v4 válidas, etiquetas ES/EN no vacías, `restore` último vacío) — cualquier perfil futuro malformado rompe el build en vez de llegar a producción.
 - **Anti-obsolescencia: pnpm como gestor único end-to-end + versión sincronizada**:
   - `src-tauri/tauri.conf.json`: `version` 0.12.1 → 0.12.2 (deriva frente a `package.json`/`Cargo.toml`) y `beforeDevCommand`/`beforeBuildCommand` `npm run …` → `pnpm run …`.
   - CI (`ci.yml`), release (`release.yml`) y `.cirrus.yml`: `npm install` / `npm run build` / `npx tauri` → `pnpm install --frozen-lockfile` / `pnpm run build` / `pnpm exec tauri` (Actions con `pnpm/action-setup@v4`, `setup-node` con caché pnpm).
