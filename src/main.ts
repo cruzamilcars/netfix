@@ -18,7 +18,7 @@ import { TAB_ORDER, switchTab } from "./ui/tabs";
 import { askConfirm, closeModal, closeShortcuts } from "./ui/modal";
 import { run } from "./ui/actions";
 import {
-  doPing, doTrace, doNslookup, exportDiagReport, showNetInfo, showWifiInfo, showWifiPassword,
+  doPing, doTrace, doNslookup, exportDiagReport, showDiskHealth, showNetInfo, showWifiInfo, showWifiPassword,
 } from "./ui/diag";
 import { renderMonitor, startMonitor, stopMonitor } from "./ui/monitor";
 import { flushDnsCache, loadBrowsers, renderHistoryList, exportHistoryCsv, showDnsCache } from "./ui/history";
@@ -160,6 +160,7 @@ $("#btn-wifi-pwd").addEventListener("click", () => void showWifiPassword());
 $("#btn-ping").addEventListener("click", () => void doPing());
 $("#btn-trace").addEventListener("click", () => void doTrace());
 $("#btn-nslookup").addEventListener("click", () => void doNslookup());
+$("#btn-disk").addEventListener("click", () => void showDiskHealth());
 $("#btn-export-diag").addEventListener("click", () => void exportDiagReport());
 
 // Monitor

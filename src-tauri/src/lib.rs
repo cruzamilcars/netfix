@@ -7,6 +7,7 @@ mod net_ops;
 mod qos;
 mod router_admin;
 mod shield;
+mod storage;
 mod wifi;
 
 use admin::{check_updates, download_latest_release, get_app_version, is_admin, relaunch_as_admin};
@@ -20,6 +21,7 @@ use net_ops::{clear_dns_cache, get_os_info, net_action, save_export};
 use wifi::{get_wifi_info, get_wifi_password};
 use qos::{apply_priority, clear_priority};
 use shield::{scan_devices, dns_profiles, apply_dns_profile, router_status, upnp_list_port_mappings, upnp_delete_port_mapping};
+use storage::disk_health;
 use router_admin::{detect_fritz, fritz_get_wifi, fritz_set_ssid, fritz_set_channel, fritz_set_password, open_router_panel};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -38,6 +40,7 @@ pub fn run() {
             get_wifi_info,
             get_wifi_password,
             get_network_info,
+            disk_health,
             download_latest_release,
             ping_host,
             trace_route,

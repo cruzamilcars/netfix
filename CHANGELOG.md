@@ -5,6 +5,10 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 ## [Unreleased]
 
 ### Añadido
+- **Salud de discos (S.M.A.R.T.)** — nueva tarjeta en Diagnóstico:
+  - La primera causa de "mi PC va lento / se apaga solo" es un disco muriendo, y hasta hoy NetFix no lo veía. Windows via `Get-PhysicalDisk` (`Healthy`/`Warning`/`Unhealthy`), macOS via `diskutil info -all` (`SMART Status`, localizado ES/EN).
+  - Estado etiquetado y accionable en ES/EN: *OK — saludable*, *En advertencia — haz copia de seguridad*, *FALLANDO — sustituye el disco ya*; valores futuros caen en "Sin datos SMART" sin romper (anti-obsolescencia). Incluido en el informe exportado.
+  - Parsers puros testados con salidas reales: JSON de `Get-PhysicalDisk` (array y objeto solo), `diskutil` en inglés y español, disco sin SMART, entrada corrupta (no crashea). 60 tests Rust.
 - **Wi-Fi: generación (Wi-Fi 7) y nivel de seguridad** (tendencia 2024-2026 — el Wi-Fi 7 llega al hogar):
   - La tarjeta Wi-Fi muestra la generación normalizada junto al tipo de radio crudo (`802.11be` → **Wi-Fi 7**, `802.11ax` → **Wi-Fi 6/6E**, `802.11ac` → **5**, `802.11n` → **4**) y el nivel de seguridad junto a la autenticación (WPA3 → *Muy segura*, WPA2 → *Segura*, WPA/OWE → *Mejorable*, WEP → *Débil*, abierta → *Abierta*), en ES/EN e incluido en el informe exportado.
   - Windows 11 24H2 ya reporta `802.11be` en `netsh` pero el usuario no sabe qué significa; ahora NetFix se lo dice. Sin cambios en `index.html`: el render es dinámico.

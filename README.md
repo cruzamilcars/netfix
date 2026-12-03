@@ -11,7 +11,7 @@ Renew your IP, flush DNS, deep-reset Winsock, watch per-app traffic live, inspec
 [![License](https://img.shields.io/badge/license-MIT-green?style=flat-square)](LICENSE)
 [![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-blue?style=flat-square)](#platform-support)
 [![Rust](https://img.shields.io/badge/built%20with-Rust%20%2B%20Tauri%202-orange?style=flat-square)](https://tauri.app)
-[![Tests](https://img.shields.io/badge/tests-52%20rust%20%2B%2027%20vitest-brightgreen?style=flat-square)](src-tauri/src/diag.rs)
+[![Tests](https://img.shields.io/badge/tests-60%20rust%20%2B%2027%20vitest-brightgreen?style=flat-square)](src-tauri/src/storage.rs)
 
 ![NetFix demo — network diagnostics, live traffic monitor, history and QoS](docs/demo.gif)
 
@@ -66,7 +66,7 @@ Plus: exportable diagnostics report (`.txt`), copyable console (`Ctrl+Shift+C`),
 - **Rust backend** (Tauri 2) — no Electron, no bundled browser, ~6 MB binary
 - **Zero runtime dependencies for users** — everything calls native OS tools (`ipconfig`, `netsh`, `nmcli`, `nettop`, `ss`, `tc`) or reads local SQLite with `rusqlite`
 - **Per-OS elevation** done right: UAC via temp script (Windows), `osascript` with admin privileges (macOS), `pkexec` with absolute paths (Linux)
-- **52 Rust unit tests** covering language-independent ping parsing (works on Windows in any locale), host validation (anti flag-injection), WebKit/Firefox/Safari epoch conversions, Wi-Fi parsing (netsh/airport/iw) plus Wi-Fi generation mapping (Wi-Fi 7/8) and security-level assessment, QoS process-name validation and version comparison — plus **27 Vitest frontend tests** (format/net/async utils, ES/EN dictionary parity, DOM tab regression)
+- **60 Rust unit tests** covering language-independent ping parsing (works on Windows in any locale), host validation (anti flag-injection), WebKit/Firefox/Safari epoch conversions, Wi-Fi parsing (netsh/airport/iw) plus Wi-Fi generation mapping (Wi-Fi 7/8) and security-level assessment, disk S.M.A.R.T. parsing (Get-PhysicalDisk JSON / diskutil ES+EN), QoS process-name validation and version comparison - plus **27 Vitest frontend tests** (format/net/async utils, ES/EN dictionary parity, DOM tab regression)
 - **Manual release gauntlet**: CI workflows are disabled (org billing lock). Every release is validated locally — `npx tsc --noEmit` + `npx vitest run` (27) + `cargo test` (19) — then built, installed and smoke-tested before `gh release create`. Re-enable from `.github/workflows/` if the account situation changes.
 - **ES/EN language toggle** in the header (persisted, auto-detected from the browser locale); console log stream stays in Spanish for now
 - Frontend: TypeScript + Tailwind CSS 4 + Vite. Events stream traceroute lines and monitor snapshots to the UI in real time
