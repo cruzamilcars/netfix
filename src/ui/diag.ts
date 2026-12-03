@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { debounce } from "../utils/async";
 import { isLocalHost } from "../utils/net";
 import { t, tf } from "../i18n";
-import type { NetworkInfo, PingResult, WifiInfo, WifiPassword } from "../types";
+import type { DiskHealth, NetworkInfo, PingResult, WifiInfo, WifiPassword } from "../types";
 import { $, getCached, setCache, deduped, ui } from "./dom";
 import { appendLog } from "./console";
 import { showToast } from "./toasts";
@@ -149,6 +149,58 @@ function secLabel(level: string): string {
     case "open": return t("wifi.sec.open");
     default: return level;
   }
+}
+
+export async function showDiskHealth(): Promise<void> {
+  const box = $("#disk-out") as HTMLDivElement;
+
+  const cached = getCached<DiskHealth[]>("diskhealth");
+  if (cached) {
+    renderDiskHealth(box, cached);
+    showToast("info", t("toast.disk_cached"));
+    return;
+  }
+
+  box.innerHTML = "";
+  box.append(spinnerEl());
+  showProgress();
+  try {
+    const disks = await deduped("diskhealth", () => invoke<DiskHealth[]>("disk_health"));
+    setCache("diskhealth", disks);
+    renderDiskHealth(box, disks);
+  } catch (e) {
+    box.innerHTML = "";
+    box.append(cardRow(t("row.error"), String(e)));
+  } finally {
+    hideProgress();
+  }
+}
+
+function diskStatusLabel(status: string): string {
+  switch (status) {
+    case "ok": return t("disk.status.ok");
+    case "warning": return t("disk.status.warning");
+    case "failing": return t("disk.status.failing");
+    case "unsupported": return t("disk.status.unsupported");
+    default: return t("disk.status.unknown");
+  }
+}
+
+function renderDiskHealth(box: HTMLDivElement, disks: DiskHealth[]): void {
+  box.innerHTML = "";
+  if (disks.length === 0) {
+    box.append(cardRow(t("row.status"), t("disk.none")));
+    diagAdd("Salud de discos", "Sin discos reportados\n");
+    return;
+  }
+  let report = "";
+  for (const d of disks) {
+    const size = d.size_gb != null ? ` · ${d.size_gb} GB` : "";
+    const media = d.media ? ` · ${d.media}` : "";
+    box.append(cardRow(d.name || t("disk.unnamed"), `${diskStatusLabel(d.status)}${size}${media}`));
+    report += `${d.name || "-"}: ${diskStatusLabel(d.status)}${size}${media}\n`;
+  }
+  diagAdd("Salud de discos", report);
 }
 
 export async function showWifiPassword(): Promise<void> {
