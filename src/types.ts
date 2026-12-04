@@ -10,6 +10,7 @@ export interface OsInfo { name: string; detail: string; }
 export interface NetInterface { name: string; mac: string | null; ipv4: string[]; gateway: string[]; dns: string[]; }
 export interface NetworkInfo { os: string; interfaces: NetInterface[]; }
 export interface DiskHealth { name: string; media: string | null; status: "ok" | "warning" | "failing" | "unknown" | "unsupported"; size_gb: number | null; }
+export interface BatteryHealth { present: boolean; status: "ok" | "degraded" | "critical" | "unknown"; health_percent: number | null; cycle_count: number | null; design_capacity: number | null; full_capacity: number | null; }
 export interface WifiInfo { connected: boolean; ssid: string | null; bssid: string | null; signal_percent: number | null; signal_dbm: number | null; channel: string | null; band: string | null; radio_type: string | null; wifi_generation: string | null; auth: string | null; security_level: string | null; tx_rate_mbps: number | null; rx_rate_mbps: number | null; }
 export interface WifiPassword { ssid: string; password: string | null; }
 export interface PingResult { output: string; packets_received: number | null; avg_ms: number | null; }

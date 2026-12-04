@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { debounce } from "../utils/async";
 import { isLocalHost } from "../utils/net";
 import { t, tf } from "../i18n";
-import type { DiskHealth, NetworkInfo, PingResult, WifiInfo, WifiPassword } from "../types";
+import type { BatteryHealth, DiskHealth, NetworkInfo, PingResult, WifiInfo, WifiPassword } from "../types";
 import { $, getCached, setCache, deduped, ui } from "./dom";
 import { appendLog } from "./console";
 import { showToast } from "./toasts";
@@ -201,6 +201,56 @@ function renderDiskHealth(box: HTMLDivElement, disks: DiskHealth[]): void {
     report += `${d.name || "-"}: ${diskStatusLabel(d.status)}${size}${media}\n`;
   }
   diagAdd("Salud de discos", report);
+}
+
+export async function showBatteryHealth(): Promise<void> {
+  const box = $("#battery-out") as HTMLDivElement;
+
+  const cached = getCached<BatteryHealth>("battery");
+  if (cached) {
+    renderBatteryHealth(box, cached);
+    showToast("info", t("toast.battery_cached"));
+    return;
+  }
+
+  box.innerHTML = "";
+  box.append(spinnerEl());
+  showProgress();
+  try {
+    const bat = await deduped("battery", () => invoke<BatteryHealth>("battery_health"));
+    setCache("battery", bat);
+    renderBatteryHealth(box, bat);
+  } catch (e) {
+    box.innerHTML = "";
+    box.append(cardRow(t("row.error"), String(e)));
+  } finally {
+    hideProgress();
+  }
+}
+
+function batteryStatusLabel(status: string): string {
+  switch (status) {
+    case "ok": return t("battery.status.ok");
+    case "degraded": return t("battery.status.degraded");
+    case "critical": return t("battery.status.critical");
+    default: return t("battery.status.unknown");
+  }
+}
+
+function renderBatteryHealth(box: HTMLDivElement, bat: BatteryHealth): void {
+  box.innerHTML = "";
+  if (!bat.present) {
+    box.append(cardRow(t("row.status"), t("battery.absent")));
+    diagAdd("Batería", "Sin batería detectada\n");
+    return;
+  }
+  const health = bat.health_percent != null ? `${bat.health_percent}%` : "-";
+  const cycles = bat.cycle_count != null ? ` · ${bat.cycle_count} ${t("battery.cycles")}` : "";
+  box.append(cardRow(t("battery.health"), `${batteryStatusLabel(bat.status)} · ${health}${cycles}`));
+  if (bat.design_capacity != null && bat.full_capacity != null) {
+    box.append(cardRow(t("battery.capacity"), `${bat.full_capacity} / ${bat.design_capacity}`));
+  }
+  diagAdd("Batería", `Estado: ${batteryStatusLabel(bat.status)} · Salud: ${health}${bat.cycle_count != null ? ` · Ciclos: ${bat.cycle_count}` : ""}\n`);
 }
 
 export async function showWifiPassword(): Promise<void> {

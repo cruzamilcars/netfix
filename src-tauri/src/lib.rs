@@ -1,4 +1,5 @@
 mod admin;
+mod battery;
 mod diag;
 mod history;
 mod i18n;
@@ -22,6 +23,7 @@ use wifi::{get_wifi_info, get_wifi_password};
 use qos::{apply_priority, clear_priority};
 use shield::{scan_devices, dns_profiles, apply_dns_profile, router_status, upnp_list_port_mappings, upnp_delete_port_mapping};
 use storage::disk_health;
+use battery::battery_health;
 use router_admin::{detect_fritz, fritz_get_wifi, fritz_set_ssid, fritz_set_channel, fritz_set_password, open_router_panel};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -41,6 +43,7 @@ pub fn run() {
             get_wifi_password,
             get_network_info,
             disk_health,
+            battery_health,
             download_latest_release,
             ping_host,
             trace_route,
