@@ -5,6 +5,10 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 ## [Unreleased]
 
 ### Añadido
+- **Salud de batería** — nueva tarjeta en Diagnóstico:
+  - "Mi laptop dura muy poco" casi siempre es degradación de batería y hasta hoy NetFix no la veía. Windows vía WMI/CIM (`BatteryStaticData.DesignedCapacity` vs `BatteryFullChargedCapacity`, `BatteryCycleCount`), macOS vía `system_profiler -json SPPowerDataType` (ciclos, condición localizada).
+  - Salud % = capacidad real / diseño con umbrales accionables en ES/EN: *OK — saludable* (≥80%), *Degradada — planifica el reemplazo* (60-79%), *Crítica — reemplaza ya* (<60%). Sin batería (desktop) no es error: "Sin batería detectada". Valores absurdos del SO (>110%) caen en "Sin datos" sin romper. Incluido en el informe exportado.
+  - Parsers puros testados: JSON de CIM (con nulls de desktop), `system_profiler` completo y con solo `condition` ("Service Recommended" manda aunque no vengan capacidades), condición localizada ES. 68 tests Rust.
 - **Salud de discos (S.M.A.R.T.)** — nueva tarjeta en Diagnóstico:
   - La primera causa de "mi PC va lento / se apaga solo" es un disco muriendo, y hasta hoy NetFix no lo veía. Windows via `Get-PhysicalDisk` (`Healthy`/`Warning`/`Unhealthy`), macOS via `diskutil info -all` (`SMART Status`, localizado ES/EN).
   - Estado etiquetado y accionable en ES/EN: *OK — saludable*, *En advertencia — haz copia de seguridad*, *FALLANDO — sustituye el disco ya*; valores futuros caen en "Sin datos SMART" sin romper (anti-obsolescencia). Incluido en el informe exportado.
