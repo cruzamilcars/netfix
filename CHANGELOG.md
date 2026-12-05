@@ -5,6 +5,11 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 ## [Unreleased]
 
 ### Añadido
+- **Auditoría de arranque (auto-start)** — nueva tarjeta en Diagnóstico:
+  - El arranque lento casi siempre es bloatware auto-lanzado y hasta hoy NetFix no lo veía. Windows: claves Run de registro (HKCU + HKLM) vía `reg query`; macOS: jobs launchd (.plist de LaunchAgents/LaunchDaemons, usuario y sistema).
+  - Lista con origen etiquetado ES/EN (Registro de usuario / Registro del equipo / LaunchAgent / LaunchDaemon) y comando o ruta de cada entrada, incluida en el informe exportado.
+  - SOLO LECTURA por diseño: deshabilitar entradas toca el registro del usuario con admin — ese paso vendrá separado y confirmado.
+  - Parsers puros testados con salidas reales (`reg query` es localizable pero el delimitador `REG_SZ` es estable; se filtra la cabecera del hive). 71 tests Rust.
 - **Salud de batería** — nueva tarjeta en Diagnóstico:
   - "Mi laptop dura muy poco" casi siempre es degradación de batería y hasta hoy NetFix no la veía. Windows vía WMI/CIM (`BatteryStaticData.DesignedCapacity` vs `BatteryFullChargedCapacity`, `BatteryCycleCount`), macOS vía `system_profiler -json SPPowerDataType` (ciclos, condición localizada).
   - Salud % = capacidad real / diseño con umbrales accionables en ES/EN: *OK — saludable* (≥80%), *Degradada — planifica el reemplazo* (60-79%), *Crítica — reemplaza ya* (<60%). Sin batería (desktop) no es error: "Sin batería detectada". Valores absurdos del SO (>110%) caen en "Sin datos" sin romper. Incluido en el informe exportado.
