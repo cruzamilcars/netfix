@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { debounce } from "../utils/async";
 import { isLocalHost } from "../utils/net";
 import { t, tf } from "../i18n";
-import type { BatteryHealth, DiskHealth, NetworkInfo, PingResult, WifiInfo, WifiPassword } from "../types";
+import type { BatteryHealth, DiskHealth, NetworkInfo, PingResult, StartupItem, WifiInfo, WifiPassword } from "../types";
 import { $, getCached, setCache, deduped, ui } from "./dom";
 import { appendLog } from "./console";
 import { showToast } from "./toasts";
@@ -251,6 +251,58 @@ function renderBatteryHealth(box: HTMLDivElement, bat: BatteryHealth): void {
     box.append(cardRow(t("battery.capacity"), `${bat.full_capacity} / ${bat.design_capacity}`));
   }
   diagAdd("Batería", `Estado: ${batteryStatusLabel(bat.status)} · Salud: ${health}${bat.cycle_count != null ? ` · Ciclos: ${bat.cycle_count}` : ""}\n`);
+}
+
+export async function showStartupItems(): Promise<void> {
+  const box = $("#startup-out") as HTMLDivElement;
+
+  const cached = getCached<StartupItem[]>("startup");
+  if (cached) {
+    renderStartupItems(box, cached);
+    showToast("info", t("toast.startup_cached"));
+    return;
+  }
+
+  box.innerHTML = "";
+  box.append(spinnerEl());
+  showProgress();
+  try {
+    const items = await deduped("startup", () => invoke<StartupItem[]>("startup_items"));
+    setCache("startup", items);
+    renderStartupItems(box, items);
+  } catch (e) {
+    box.innerHTML = "";
+    box.append(cardRow(t("row.error"), String(e)));
+  } finally {
+    hideProgress();
+  }
+}
+
+function startupSourceLabel(source: string): string {
+  switch (source) {
+    case "hkcu_run": return t("startup.source.hkcu");
+    case "hklm_run": return t("startup.source.hklm");
+    case "launch_agent_user": return t("startup.source.agent_user");
+    case "launch_agent_system": return t("startup.source.agent_system");
+    case "launch_daemon": return t("startup.source.daemon");
+    default: return source;
+  }
+}
+
+function renderStartupItems(box: HTMLDivElement, items: StartupItem[]): void {
+  box.innerHTML = "";
+  if (items.length === 0) {
+    box.append(cardRow(t("row.status"), t("startup.none")));
+    diagAdd("Arranque", "Sin programas de arranque detectados\n");
+    return;
+  }
+  let report = "";
+  for (const item of items) {
+    const detail = item.detail ? ` · ${item.detail}` : "";
+    box.append(cardRow(item.name, `${startupSourceLabel(item.source)}${detail}`));
+    report += `${item.name} [${startupSourceLabel(item.source)}]${item.detail ? `: ${item.detail}` : ""}\n`;
+  }
+  diagAdd("Arranque", report);
 }
 
 export async function showWifiPassword(): Promise<void> {
