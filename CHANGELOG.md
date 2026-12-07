@@ -4,6 +4,12 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
 ## [Unreleased]
 
+### Seguridad
+- **Inyección de comandos cerrada en "Abrir panel del router"**:
+  - La IP del gateway se parsea de la tabla de rutas del SO (influenciable por un rogue DHCP o entrada envenenada) y antes se interpolaba en `cmd /C start http://{gw}` — un gateway con metacaracteres ejecutaba comandos en el equipo. Ahora un validador estricto (`sanitize_gateway_host`) solo deja pasar IPv4 estricta (4 octetos 0-255, sin rangos absurdos ni IP truncadas), IPv6 (hex + `:`) o hostname RFC-1123 (≥2 etiquetas); cualquier metacaracter de shell rechaza la apertura con mensaje al usuario.
+  - La URL ya no pasa por shell: Windows usa `explorer <url>`, macOS `open <url>` (antes usaba `xdg-open`, que no existe en macOS — bug aparte), Linux `xdg-open`. Argumento separado, sin interpolación de comandos.
+  - 3 tests nuevos: acepta IPv4/hostname/IPv6 (con y sin brackets), rechaza 10 vectores de metacaracteres (`&calc`, `|`, `%PATH%`, `$HOME`, CRLF...), y rechaza rangos/formas inválidas. 74 tests Rust.
+
 ### Añadido
 - **Auditoría de arranque (auto-start)** — nueva tarjeta en Diagnóstico:
   - El arranque lento casi siempre es bloatware auto-lanzado y hasta hoy NetFix no lo veía. Windows: claves Run de registro (HKCU + HKLM) vía `reg query`; macOS: jobs launchd (.plist de LaunchAgents/LaunchDaemons, usuario y sistema).
