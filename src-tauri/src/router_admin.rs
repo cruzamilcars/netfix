@@ -378,14 +378,30 @@ pub fn fritz_set_password(app: AppHandle, current_password: String, new_password
 #[tauri::command]
 pub fn open_router_panel(app: AppHandle) -> Result<String, String> {
     let gw = detect_gateway_ip(&app)?;
-    let url = format!("http://{gw}");
+    // El gateway sale de parsear la tabla de rutas del SO: un rogue DHCP o
+    // una entrada envenenada puede traer metacaracteres. Sin validacion
+    // estricta, la IP interpolada en un comando es inyeccion de comandos.
+    let host = sanitize_gateway_host(&gw).ok_or_else(|| {
+        tr(
+            "Gateway con formato inválido; no se abre el panel.",
+            "Gateway has an invalid format; panel not opened.",
+        )
+        .to_string()
+    })?;
+    let url = format!("http://{host}");
     log(&app, "info", format!("{}: {url}", tr("Abriendo panel del router", "Opening router panel")));
 
+    // Sin shell: arg separado + binario que abre URLs directo (cmd /C start
+    // es interpolable y macOS no tiene xdg-open).
     #[cfg(windows)]
     {
-        let _ = std::process::Command::new("cmd").args(["/C", "start", &url]).spawn();
+        let _ = std::process::Command::new("explorer").arg(&url).spawn();
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        let _ = std::process::Command::new("open").arg(&url).spawn();
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
     {
         let _ = std::process::Command::new("xdg-open").arg(&url).spawn();
     }
@@ -393,11 +409,120 @@ pub fn open_router_panel(app: AppHandle) -> Result<String, String> {
     Ok(url)
 }
 
+/// Valida que `gw` sea un host seguro para abrir como `http://{host}`:
+/// IPv4 estricta (4 octetos 0-255), IPv6 (hex + `:`, brackets opcionales) o
+/// hostname RFC-1123 suelto (letras/dígitos/guiones + al menos 2 etiquetas).
+/// Rechaza todo lo demás — metacaracteres de shell (`& " ' ; % | $`),
+/// espacios y strings vacíos no pasan: devuelve None y el panel no se abre.
+pub fn sanitize_gateway_host(gw: &str) -> Option<String> {
+    let host = gw.trim().trim_start_matches('[').trim_end_matches(']');
+    if host.is_empty() || host.len() > 253 {
+        return None;
+    }
+    // Charset único seguro: alfanuméricos, punto, guion y dos puntos. Cualquier
+    // metacaracter de shell muere aquí.
+    if host
+        .bytes()
+        .any(|b| !(b.is_ascii_alphanumeric() || b == b'.' || b == b'-' || b == b':'))
+    {
+        return None;
+    }
+    if host.contains(':') {
+        // IPv6: solo hex y ':'; ':::' nunca es válido.
+        if host.bytes().all(|b| b.is_ascii_hexdigit() || b == b':') && !host.contains(":::") {
+            return Some(host.to_ascii_lowercase());
+        }
+        return None;
+    }
+    let octets: Vec<&str> = host.split('.').collect();
+    let looks_ipv4 =
+        octets.len() == 4 && octets.iter().all(|o| !o.is_empty() && o.len() <= 3 && o.bytes().all(|b| b.is_ascii_digit()));
+    if looks_ipv4 {
+        // Rango estricto 0-255: "999.1.1.1" no abre nada.
+        if octets.iter().all(|o| o.parse::<u16>().map(|v| v <= 255).unwrap_or(false)) {
+            return Some(host.to_string());
+        }
+        return None;
+    }
+    // Hostname: etiquetas no vacías, <=63, sin guiones en los bordes,
+    // y al menos 2 etiquetas ("localhost" pelado no abre panel).
+    for label in &octets {
+        if label.is_empty()
+            || label.len() > 63
+            || label.starts_with('-')
+            || label.ends_with('-')
+            || !label.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        {
+            return None;
+        }
+    }
+    if octets.len() < 2 {
+        return None;
+    }
+    // "192.168.1" es una IPv4 truncada, no un hostname: todas las etiquetas
+    // numericas exigen exactamente 4 octetos.
+    if octets.iter().all(|o| o.bytes().all(|b| b.is_ascii_digit())) {
+        return None;
+    }
+    Some(host.to_string())
+}
+
 // ────────────────────────────── Tests ────
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sanitize_gateway_accepts_ipv4_hostname_ipv6() {
+        assert_eq!(
+            sanitize_gateway_host("192.168.1.1").as_deref(),
+            Some("192.168.1.1")
+        );
+        assert_eq!(sanitize_gateway_host(" 10.0.0.254 ").as_deref(), Some("10.0.0.254"));
+        assert_eq!(sanitize_gateway_host("fritz.box").as_deref(), Some("fritz.box"));
+        assert_eq!(
+            sanitize_gateway_host("fe80::1").as_deref(),
+            Some("fe80::1")
+        );
+        assert_eq!(
+            sanitize_gateway_host("[fe80::1]").as_deref(),
+            Some("fe80::1")
+        );
+    }
+
+    #[test]
+    fn sanitize_gateway_rejects_shell_metacharacters() {
+        // La via de inyeccion: un gateway envenenado con metacaracteres no
+        // debe llegar nunca a un comando.
+        for evil in [
+            "1.2.3.4&calc",
+            "1.2.3.4 && start evil",
+            "http://evil/#x",
+            "1.2.3.4|calc",
+            "a;b",
+            "a b",
+            "\"quoted\"",
+            "%PATH%",
+            "$HOME",
+            "1.2.3.4\r\n evil",
+        ] {
+            assert!(sanitize_gateway_host(evil).is_none(), "paso: {evil}");
+        }
+    }
+
+    #[test]
+    fn sanitize_gateway_rejects_invalid_ranges_and_shapes() {
+        // IPv4 fuera de rango y formas ambiguas no abren nada.
+        assert!(sanitize_gateway_host("999.1.1.1").is_none());
+        assert!(sanitize_gateway_host("192.168.1").is_none()); // 3 octetos
+        assert!(sanitize_gateway_host("192.168.1.256").is_none());
+        assert!(sanitize_gateway_host("localhost").is_none()); // 1 etiqueta
+        assert!(sanitize_gateway_host("").is_none());
+        assert!(sanitize_gateway_host("   ").is_none());
+        assert!(sanitize_gateway_host("-bad.lan").is_none());
+        assert!(sanitize_gateway_host("bad-.lan").is_none());
+    }
 
     #[test]
     fn extract_xml_basic() {
