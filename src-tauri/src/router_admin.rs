@@ -256,6 +256,26 @@ fn extract_tag_text(xml: &str, tag: &str) -> Option<String> {
     extract_xml(xml, tag)
 }
 
+/// Escape XML para valores interpolados en cuerpos SOAP (TR-064). Sin esto,
+/// un SSID o password con `</NewKey>` (o una `&` legítima de una WPA key)
+/// alteraba la config que el router aplicaba: inyección XML hacia la
+/// configuración del router, y requests rotos con caracteres comunes.
+pub fn xml_escape(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for ch in value.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&apos;"),
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+
 // ────────────────────────────── WiFi Config ────
 
 #[tauri::command]
@@ -293,7 +313,7 @@ pub fn fritz_set_ssid(app: AppHandle, password: String, new_ssid: String) -> Res
     let ctrl = session.control_url("wlan");
     log(&app, "info", format!("{}: {new_ssid}", tr("Cambiando SSID a", "Changing SSID to")));
 
-    let body = format!("<NewSSID>{new_ssid}</NewSSID><NewChannel>0</NewChannel><NewEncryption>1</NewEncryption>");
+    let body = format!("<NewSSID>{}</NewSSID><NewChannel>0</NewChannel><NewEncryption>1</NewEncryption>", xml_escape(&new_ssid));
     let xml = session.soap_action(&ctrl, "SetConfig", &body)?;
 
     let result = if xml.contains("Error") || xml.contains("Fault") {
@@ -327,7 +347,7 @@ pub fn fritz_set_channel(app: AppHandle, password: String, channel: u32) -> Resu
     let info_xml = session.soap_action(&ctrl, "GetInfo", info_body)?;
     let current_ssid = extract_tag_text(&info_xml, "NewSSID").unwrap_or_default();
 
-    let body = format!("<NewSSID>{current_ssid}</NewSSID><NewChannel>{channel}</NewChannel><NewEncryption>1</NewEncryption>");
+    let body = format!("<NewSSID>{}</NewSSID><NewChannel>{channel}</NewChannel><NewEncryption>1</NewEncryption>", xml_escape(&current_ssid));
     let xml = session.soap_action(&ctrl, "SetConfig", &body)?;
 
     let result = if xml.contains("Error") || xml.contains("Fault") {
@@ -356,7 +376,7 @@ pub fn fritz_set_password(app: AppHandle, current_password: String, new_password
     let ctrl = session.control_url("wlan");
     log(&app, "info", tr("Cambiando contraseña Wi-Fi...", "Changing Wi-Fi password..."));
 
-    let body = format!("<NewKey>{new_password}</NewKey><NewKeyType>1</NewKeyType>");
+    let body = format!("<NewKey>{}</NewKey><NewKeyType>1</NewKeyType>", xml_escape(&new_password));
     let xml = session.soap_action(&ctrl, "SetSecurityKeys", &body)?;
 
     let result = if xml.contains("Error") || xml.contains("Fault") {
@@ -472,6 +492,20 @@ pub fn sanitize_gateway_host(gw: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn xml_escape_neutraliza_inyeccion() {
+        // Vector de inyeccion: cerrar el tag y colar config extra.
+        let evil = "x</NewSSID><NewKey>hackeada</NewKey><NewSSID>y";
+        let escaped = xml_escape(evil);
+        assert!(!escaped.contains("</NewSSID>"));
+        assert!(escaped.contains("&lt;/NewSSID&gt;"));
+
+        // Caracteres legitimos de una WPA key dejan de romper el SOAP.
+        assert_eq!(xml_escape("abc&123<def>\"ghi\"'j"), "abc&amp;123&lt;def&gt;&quot;ghi&quot;&apos;j");
+        // Texto limpio sale intacto (cero regresion).
+        assert_eq!(xml_escape("MiRed-5G"), "MiRed-5G");
+    }
 
     #[test]
     fn sanitize_gateway_accepts_ipv4_hostname_ipv6() {

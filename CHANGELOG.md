@@ -5,6 +5,9 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 ## [Unreleased]
 
 ### Seguridad
+- **Inyección XML cerrada en la administración Fritz!Box (TR-064)**:
+  - `fritz_set_ssid`, `fritz_set_password` y `fritz_set_channel` interpolaban crudos el SSID, la contraseña Wi-Fi y el SSID actual (leído del router) dentro del cuerpo SOAP. Un SSID tipo `x</NewSSID><NewKey>hackeada</NewKey>…` alteraba la configuración que el router aplicaba (inyección XML hacia la config del router), y una WPA key legítima con `&` o `<` rompía el request.
+  - Ahora todo valor se escapa con `xml_escape` (`& < > " '`). Sigue sin dependencias nuevas: stdlib puro. 75 tests Rust.
 - **Inyección de comandos cerrada en "Abrir panel del router"**:
   - La IP del gateway se parsea de la tabla de rutas del SO (influenciable por un rogue DHCP o entrada envenenada) y antes se interpolaba en `cmd /C start http://{gw}` — un gateway con metacaracteres ejecutaba comandos en el equipo. Ahora un validador estricto (`sanitize_gateway_host`) solo deja pasar IPv4 estricta (4 octetos 0-255, sin rangos absurdos ni IP truncadas), IPv6 (hex + `:`) o hostname RFC-1123 (≥2 etiquetas); cualquier metacaracter de shell rechaza la apertura con mensaje al usuario.
   - La URL ya no pasa por shell: Windows usa `explorer <url>`, macOS `open <url>` (antes usaba `xdg-open`, que no existe en macOS — bug aparte), Linux `xdg-open`. Argumento separado, sin interpolación de comandos.
