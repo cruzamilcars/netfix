@@ -4,6 +4,12 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
 ## [Unreleased]
 
+### Añadido
+- **DNS efectivo en el Escudo** — responde la pregunta #1 tras aplicar un perfil: ¿se aplicó de verdad, o quedó el DNS del router?
+  - Nuevo comando `current_dns_servers`: Windows `netsh interface ip show dns`, macOS `scutil --dns`, Linux `resolvectl dns` con fallback a `/etc/resolv.conf`.
+  - Parsers tolerantes a locales (se extraen tokens con forma de IP válida, no palabras clave), dedup conservando orden. Tras aplicar un perfil se refresca automáticamente; también con botón propio. Incluido en la consola.
+  - 79 tests Rust (4 nuevos: netsh ES/EN con dedup y rango inválido, scutil v4+v6, resolvectl multi-IP y resolv.conf).
+
 ### Seguridad
 - **Inyección XML cerrada en la administración Fritz!Box (TR-064)**:
   - `fritz_set_ssid`, `fritz_set_password` y `fritz_set_channel` interpolaban crudos el SSID, la contraseña Wi-Fi y el SSID actual (leído del router) dentro del cuerpo SOAP. Un SSID tipo `x</NewSSID><NewKey>hackeada</NewKey>…` alteraba la configuración que el router aplicaba (inyección XML hacia la config del router), y una WPA key legítima con `&` o `<` rompía el request.

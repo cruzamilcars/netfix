@@ -22,7 +22,7 @@ use monitor::{kill_app, start_monitor, stop_monitor, MonitorState};
 use net_ops::{clear_dns_cache, get_os_info, net_action, save_export};
 use wifi::{get_wifi_info, get_wifi_password};
 use qos::{apply_priority, clear_priority};
-use shield::{scan_devices, dns_profiles, apply_dns_profile, router_status, upnp_list_port_mappings, upnp_delete_port_mapping};
+use shield::{scan_devices, dns_profiles, apply_dns_profile, current_dns_servers, router_status, upnp_list_port_mappings, upnp_delete_port_mapping};
 use storage::disk_health;
 use battery::battery_health;
 use startup::startup_items;
@@ -47,6 +47,7 @@ pub fn run() {
             disk_health,
             battery_health,
             startup_items,
+            current_dns_servers,
             download_latest_release,
             ping_host,
             trace_route,

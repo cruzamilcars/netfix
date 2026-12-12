@@ -89,9 +89,30 @@ async function applyDns(profileId: string): Promise<void> {
     const msg = await invoke<string>("apply_dns_profile", { profileId });
     appendLog("success", msg);
     showToast("success", msg);
+    // Tras aplicar, refresca el DNS efectivo: la pregunta #1 del usuario es
+    // "¿se aplicó de verdad?" y la respuesta viva vale más que el toast.
+    void showCurrentDns();
   } catch (e) {
     appendLog("error", String(e));
     showToast("error", String(e));
+  }
+}
+
+export async function showCurrentDns(): Promise<void> {
+  const box = $("#shield-dns-effective") as HTMLDivElement;
+  box.innerHTML = `<div class="text-subtle">${t("escudo.dns_effective.checking")}</div>`;
+  try {
+    const servers = await invoke<string[]>("current_dns_servers");
+    if (servers.length === 0) {
+      box.innerHTML = `<div class="text-subtle">${t("escudo.dns_effective.none")}</div>`;
+      return;
+    }
+    box.innerHTML = servers
+      .map((s) => `<span class="inline-block mr-2 mb-1 px-2 py-0.5 rounded border border-white/10 font-mono text-xs">${s}</span>`)
+      .join("");
+    appendLog("info", `${t("escudo.dns_effective.label")}: ${servers.join(", ")}`);
+  } catch (e) {
+    box.innerHTML = `<div class="text-danger text-xs">${String(e)}</div>`;
   }
 }
 
