@@ -24,7 +24,7 @@ import { renderMonitor, startMonitor, stopMonitor } from "./ui/monitor";
 import { flushDnsCache, loadBrowsers, renderHistoryList, exportHistoryCsv, showDnsCache } from "./ui/history";
 import { applyQos, clearQos } from "./ui/qos";
 import { checkUpdates, downloadUpdate } from "./ui/updates";
-import { scanDevices, checkRouterStatus, listUpnpMappings, initShield } from "./ui/shield";
+import { scanDevices, checkRouterStatus, listUpnpMappings, initShield, showCurrentDns } from "./ui/shield";
 import {
   updateOfflineBanner, dismissOfflineBanner, trackWindowState, restoreWindowState, bindGlobalShortcuts,
 } from "./ui/window";
@@ -194,6 +194,7 @@ $("#btn-qos-clear").addEventListener("click", () => void clearQos());
 // Escudo
 $("#btn-scan-devices").addEventListener("click", () => void scanDevices());
 $("#btn-router-status").addEventListener("click", () => void checkRouterStatus());
+$("#btn-dns-effective").addEventListener("click", () => void showCurrentDns());
 $("#btn-upnp-list").addEventListener("click", () => void listUpnpMappings());
 void initShield();
 

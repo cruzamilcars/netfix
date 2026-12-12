@@ -426,6 +426,178 @@ fn macos_active_iface() -> Option<String> {
 
 // ────────────────────────────── Router Status ────
 
+// ══════════════════════════════════════════ DNS efectivo ══════════════════════════════════════════
+
+/// Servidores DNS realmente configurados en el sistema (no los del perfil
+/// teórico). Responde la pregunta #1 después de aplicar un perfil: ¿se
+/// aplicó de verdad, o quedó el DNS del router?
+/// - Windows: `netsh interface ip show dns` (salida localizada; se extraen
+///   tokens con forma de IP, no palabras clave).
+/// - macOS: `scutil --dns` (líneas `nameserver[N] : IP`).
+/// - Linux: `resolvectl dns` o /etc/resolv.conf como fallback.
+#[tauri::command]
+pub fn current_dns_servers() -> Result<Vec<String>, String> {
+    match RunningOs::detect() {
+        RunningOs::Windows => {
+            let out = temp_path("netfix_dnscfg", "log");
+            let code = run_capture_silent(&["netsh", "interface", "ip", "show", "dns"], &out);
+            let content = read_output_file(&out);
+            if code.is_err() && content.trim().is_empty() {
+                return Err(tr(
+                    "No se pudo consultar el DNS configurado.",
+                    "Could not query configured DNS.",
+                )
+                .to_string());
+            }
+            Ok(parse_netsh_dns(&content))
+        }
+        RunningOs::Macos => {
+            let out = temp_path("netfix_scutil", "log");
+            let code = run_capture_silent(&["scutil", "--dns"], &out);
+            let content = read_output_file(&out);
+            if code.is_err() || content.trim().is_empty() {
+                return Err(tr(
+                    "No se pudo consultar scutil --dns.",
+                    "Could not query scutil --dns.",
+                )
+                .to_string());
+            }
+            Ok(parse_scutil_dns(&content))
+        }
+        RunningOs::Linux => {
+            let out = temp_path("netfix_resolvectl", "log");
+            let code = run_capture_silent(&["resolvectl", "dns"], &out);
+            let content = read_output_file(&out);
+            let servers = if code.is_ok() && !content.trim().is_empty() {
+                parse_resolvectl_dns(&content)
+            } else {
+                parse_resolv_conf(
+                    &std::fs::read_to_string("/etc/resolv.conf").unwrap_or_default(),
+                )
+            };
+            if servers.is_empty() {
+                return Err(tr(
+                    "No se detectaron servidores DNS configurados.",
+                    "No configured DNS servers detected.",
+                )
+                .to_string());
+            }
+            Ok(servers)
+        }
+        _ => Err(tr(
+            "DNS efectivo no disponible en este sistema.",
+            "Effective DNS is not available on this OS.",
+        )
+        .to_string()),
+    }
+}
+
+/// Extrae tokens con forma de IPv4 de una línea (el separador visual de
+/// netsh varía por locale; la forma de la IP no).
+fn ipv4_token(line: &str) -> Option<String> {
+    for token in line.split_whitespace() {
+        let t = token.trim_end_matches(|c| c == ',' || c == ';');
+        let parts: Vec<&str> = t.split('.').collect();
+        if parts.len() == 4
+            && parts
+                .iter()
+                .all(|o| !o.is_empty() && o.len() <= 3 && o.bytes().all(|b| b.is_ascii_digit()))
+            && parts
+                .iter()
+                .all(|o| o.parse::<u16>().map(|v| v <= 255).unwrap_or(false))
+        {
+            return Some(t.to_string());
+        }
+    }
+    None
+}
+
+/// Token con forma de IPv6 (contiene ':' con hex) — para scutil/resolvectl.
+fn ipv6_token(line: &str) -> Option<String> {
+    for token in line.split_whitespace() {
+        let t = token.trim_end_matches(|c| c == ',' || c == ';');
+        if t.contains(':')
+            && t.bytes().all(|b| b.is_ascii_hexdigit() || b == b':')
+            && t.contains(|c: char| c.is_ascii_hexdigit())
+        {
+            return Some(t.to_string());
+        }
+    }
+    None
+}
+
+/// netsh localizado: "Servidores DNS . . . : 1.1.1.1" /
+/// "DNS Servers . . . : 8.8.8.8". Dedup conservando el primer orden.
+pub fn parse_netsh_dns(content: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for line in content.lines() {
+        if let Some(ip) = ipv4_token(line) {
+            if !out.contains(&ip) {
+                out.push(ip);
+            }
+        }
+    }
+    out
+}
+
+/// scutil --dns: `nameserver[0] : 2001:4860:4860::8888` / `: 8.8.8.8`.
+pub fn parse_scutil_dns(content: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for line in content.lines() {
+        let l = line.trim();
+        if !l.starts_with("nameserver") {
+            continue;
+        }
+        let ip = ipv4_token(l).or_else(|| ipv6_token(l));
+        if let Some(ip) = ip {
+            if !out.contains(&ip) {
+                out.push(ip);
+            }
+        }
+    }
+    out
+}
+
+/// resolvectl dns: `Global: 8.8.8.8 ...` / `enp3s0: 1.1.1.1 9.9.9.9`.
+pub fn parse_resolvectl_dns(content: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for line in content.lines() {
+        let Some(idx) = line.find(':') else { continue };
+        let after = &line[idx + 1..];
+        for token in after.split_whitespace() {
+            let t = token.trim_end_matches(|c| c == ',' || c == ';');
+            let parts: Vec<&str> = t.split('.').collect();
+            if parts.len() == 4
+                && parts.iter().all(|o| {
+                    !o.is_empty()
+                        && o.len() <= 3
+                        && o.bytes().all(|b| b.is_ascii_digit())
+                        && o.parse::<u16>().map(|v| v <= 255).unwrap_or(false)
+                })
+                && !out.contains(&t.to_string())
+            {
+                out.push(t.to_string());
+            }
+        }
+    }
+    out
+}
+
+/// /etc/resolv.conf fallback (Linux minimal).
+pub fn parse_resolv_conf(content: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for line in content.lines() {
+        let l = line.trim();
+        if let Some(rest) = l.strip_prefix("nameserver") {
+            let ip = rest.trim();
+            if !ip.is_empty() && !out.contains(&ip.to_string()) {
+                out.push(ip.to_string());
+            }
+        }
+    }
+    out
+}
+
 #[tauri::command]
 pub fn router_status(app: AppHandle) -> Result<RouterStatus, String> {
     let os = RunningOs::detect();
@@ -705,6 +877,76 @@ fn soap_action(app: &AppHandle, gateway: &str, control_url: &str, action: &str, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parse_netsh_dns_es_y_en() {
+        // Salida real localizada: el separador visual cambia, la IP no.
+        let es = "\
+\r
+Configuraci\u{f3}n de IP para \"Wi-Fi\"\r
+\r
+    Servidores DNS . . . . . . : 94.140.14.14\r
+                                              94.140.15.15\r
+";
+        let servers = parse_netsh_dns(es);
+        assert_eq!(servers, vec!["94.140.14.14", "94.140.15.15"]);
+
+        let en = "\
+DNS Servers . . . . . . . . : 8.8.8.8
+                               8.8.4.4
+";
+        assert_eq!(parse_netsh_dns(en), vec!["8.8.8.8", "8.8.4.4"]);
+
+        // Sin DNS estatico (DHCP sin servers en la salida): vacio, no error.
+        assert!(parse_netsh_dns("").is_empty());
+    }
+
+    #[test]
+    fn parse_netsh_dns_dedup_y_rango() {
+        assert_eq!(
+            parse_netsh_dns("Servidores DNS : 1.1.1.1\n    : 1.1.1.1"),
+            vec!["1.1.1.1"]
+        );
+        // 999.1.1.1 no tiene forma de IPv4 valida: no entra.
+        assert!(parse_netsh_dns("DNS Servers : 999.1.1.1").is_empty());
+    }
+
+    #[test]
+    fn parse_scutil_dns_v4_v6() {
+        let out = "\
+DNS configuration
+
+resolver #1
+  nameserver[0] : 8.8.8.8
+  nameserver[1] : 2001:4860:4860::8888
+  nameserver[2] : 1.1.1.1
+";
+        assert_eq!(
+            parse_scutil_dns(out),
+            vec!["8.8.8.8", "2001:4860:4860::8888", "1.1.1.1"]
+        );
+        // Lineas sin nameserver se ignoran (resolver domain, if_index...).
+        assert!(parse_scutil_dns("resolver #1\n  domain: lan").is_empty());
+    }
+
+    #[test]
+    fn parse_resolvectl_y_resolv_conf() {
+        let out = "Global: 8.8.8.8 9.9.9.9\nenp3s0: 1.1.1.1 1.0.0.1";
+        assert_eq!(
+            parse_resolvectl_dns(out),
+            vec!["8.8.8.8", "9.9.9.9", "1.1.1.1", "1.0.0.1"]
+        );
+        let conf = "\
+# comment
+nameserver 9.9.9.9
+nameserver 149.112.112.112
+";
+        assert_eq!(
+            parse_resolv_conf(conf),
+            vec!["9.9.9.9", "149.112.112.112"]
+        );
+        assert!(parse_resolv_conf("# solo comentarios").is_empty());
+    }
 
     #[test]
     fn parse_arp_windows() {
