@@ -5,6 +5,11 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 ## [Unreleased]
 
 ### Añadido
+- **Postura de seguridad** — nueva tarjeta en Diagnóstico (solo lectura):
+  - "¿Está seguro mi PC?" con respuesta de un clic sobre los controles que los atacantes revisan primero: firewall por perfil (dominio/privada/pública), Defender en tiempo real (los infostealers lo desactivan primero), UAC, Escritorio remoto expuesto y SMBv1 heredado; en macOS, cortafuegos de aplicación y SIP.
+  - Windows vía un solo script CIM/registry (sin admin para la mayoría de checks); macOS vía `socketfilterfw` + `csrutil`. Estado etiquetado ES/EN: *OK — protegido* / *EN RIESGO — revísalo ahora* / *Sin datos*.
+  - Anti-obsolescencia: IDs de checks desconocidos se descartan (no pasan crudos a la UI); checks que requieren admin caen en "Sin datos" en vez de fallar.
+  - 84 tests Rust (5 nuevos: array completo, descarte de IDs futuros y statuses inválidos, objeto solo y corrupto, socketfilterfw on/off, csrutil on/off). Evidencia real en máquina Windows: 3 perfiles de firewall reportados.
 - **DNS efectivo en el Escudo** — responde la pregunta #1 tras aplicar un perfil: ¿se aplicó de verdad, o quedó el DNS del router?
   - Nuevo comando `current_dns_servers`: Windows `netsh interface ip show dns`, macOS `scutil --dns`, Linux `resolvectl dns` con fallback a `/etc/resolv.conf`.
   - Parsers tolerantes a locales (se extraen tokens con forma de IP válida, no palabras clave), dedup conservando orden. Tras aplicar un perfil se refresca automáticamente; también con botón propio. Incluido en la consola.

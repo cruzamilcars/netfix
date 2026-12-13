@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { debounce } from "../utils/async";
 import { isLocalHost } from "../utils/net";
 import { t, tf } from "../i18n";
-import type { BatteryHealth, DiskHealth, NetworkInfo, PingResult, StartupItem, WifiInfo, WifiPassword } from "../types";
+import type { BatteryHealth, DiskHealth, NetworkInfo, PingResult, PostureCheck, StartupItem, WifiInfo, WifiPassword } from "../types";
 import { $, getCached, setCache, deduped, ui } from "./dom";
 import { appendLog } from "./console";
 import { showToast } from "./toasts";
@@ -303,6 +303,69 @@ function renderStartupItems(box: HTMLDivElement, items: StartupItem[]): void {
     report += `${item.name} [${startupSourceLabel(item.source)}]${item.detail ? `: ${item.detail}` : ""}\n`;
   }
   diagAdd("Arranque", report);
+}
+
+export async function showSecurityPosture(): Promise<void> {
+  const box = $("#posture-out") as HTMLDivElement;
+
+  const cached = getCached<PostureCheck[]>("posture");
+  if (cached) {
+    renderSecurityPosture(box, cached);
+    showToast("info", t("toast.posture_cached"));
+    return;
+  }
+
+  box.innerHTML = "";
+  box.append(spinnerEl());
+  showProgress();
+  try {
+    const checks = await deduped("posture", () => invoke<PostureCheck[]>("security_posture"));
+    setCache("posture", checks);
+    renderSecurityPosture(box, checks);
+  } catch (e) {
+    box.innerHTML = "";
+    box.append(cardRow(t("row.error"), String(e)));
+  } finally {
+    hideProgress();
+  }
+}
+
+function postureIdLabel(id: string): string {
+  switch (id) {
+    case "firewall_domain": return t("posture.firewall_domain");
+    case "firewall_private": return t("posture.firewall_private");
+    case "firewall_public": return t("posture.firewall_public");
+    case "firewall_macos": return t("posture.firewall_macos");
+    case "defender_realtime": return t("posture.defender");
+    case "uac": return t("posture.uac");
+    case "rdp": return t("posture.rdp");
+    case "smb1": return t("posture.smb1");
+    case "sip": return t("posture.sip");
+    default: return id;
+  }
+}
+
+function postureStatusLabel(status: string): string {
+  switch (status) {
+    case "ok": return t("posture.status.ok");
+    case "risk": return t("posture.status.risk");
+    default: return t("posture.status.unknown");
+  }
+}
+
+function renderSecurityPosture(box: HTMLDivElement, checks: PostureCheck[]): void {
+  box.innerHTML = "";
+  if (checks.length === 0) {
+    box.append(cardRow(t("row.status"), t("posture.none")));
+    diagAdd("Postura de seguridad", "Sin comprobaciones disponibles\n");
+    return;
+  }
+  let report = "";
+  for (const c of checks) {
+    box.append(cardRow(postureIdLabel(c.id), postureStatusLabel(c.status)));
+    report += `${postureIdLabel(c.id)}: ${postureStatusLabel(c.status)}\n`;
+  }
+  diagAdd("Postura de seguridad", report);
 }
 
 export async function showWifiPassword(): Promise<void> {
