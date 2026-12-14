@@ -2,7 +2,7 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
-## [Unreleased]
+## [0.12.2] - 2026-12-12
 
 ### Añadido
 - **Postura de seguridad** — nueva tarjeta en Diagnóstico (solo lectura):
@@ -73,7 +73,7 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 - **Historial: Opera nunca se detectaba en Windows** — buscaba el perfil en LocalAppData y Opera vive en Roaming (`%APPDATA%\Opera Software\Opera Stable`).
 - **Historial: sidecars de borrado en Safari** — se usaba `file_stem` y generaba `History-wal` en vez de `History.db-wal`; ahora se usa el nombre completo del fichero.
 
-## [0.12.2] — 2026-11-30
+## [0.12.2] - 2026-11-30 (publicado 2026-12-12 con el instalador)
 
 ### Corregido
 - **Toolchain frontend: `tsc --noEmit` en verde + installs reproducibles con pnpm**:

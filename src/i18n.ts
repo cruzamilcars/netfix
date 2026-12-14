@@ -302,6 +302,14 @@ const STRINGS = {
   "toast.offline": ["Sin conexión — esta acción requiere internet", "Offline — this action requires internet"],
   "toast.update_avail": ["Nueva versión disponible", "New version available"],
   "toast.up_to_date": ["Ya tienes la última versión", "You already have the latest version"],
+  "toast.dev_build_ahead": [
+    "Estás en una build de desarrollo más nueva que la última release publicada",
+    "You're on a dev build newer than the latest published release",
+  ],
+  "log.dev_build_ahead": [
+    "Build de desarrollo {current}: más nueva que la última release publicada ({latest}). Sin actualización pendiente.",
+    "Dev build {current}: newer than the latest published release ({latest}). No pending update.",
+  ],
   "toast.dl_ok": ["Actualización descargada correctamente", "Update downloaded successfully"],
   "toast.dl_err": ["Error de descarga", "Download error"],
   "btn.kill": ["Terminar", "Kill"],

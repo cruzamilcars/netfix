@@ -82,6 +82,10 @@ pub struct UpdateInfo {
     pub current: String,
     pub latest: String,
     pub update_available: bool,
+    /// La version instalada es MAS NUEVA que la ultima release publicada
+    /// (build de desarrollo; CI deshabilitado o release sin publicar).
+    #[serde(default)]
+    pub dev_build_ahead: bool,
     pub url: String,
 }
 
@@ -173,8 +177,14 @@ pub fn check_updates() -> Result<UpdateInfo, String> {
         .and_then(|t| t.as_str())
         .unwrap_or("https://github.com/cruzamilcars/netfix/releases/latest")
         .to_string();
+    // Tres estados, no dos: "hay update", "al dia" y el que confundia -
+    // build de desarrollo MAS NUEVA que la ultima release publicada
+    // (ocurre cuando CI esta deshabilitado y las versiones solo existen
+    // en el codigo). Sin el flag, el updater decia "ya tienes la ultima"
+    // aunque la release publicada fuera mas vieja que el codigo instalado.
     Ok(UpdateInfo {
         update_available: is_newer(&latest, &current),
+        dev_build_ahead: !is_newer(&latest, &current) && current != latest,
         latest,
         current,
         url,
