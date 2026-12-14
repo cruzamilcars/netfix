@@ -22,7 +22,7 @@ export interface DnsEntry { name: string; record_type: string; value: string; }
 export interface BrowserInfo { id: string; label: string; path: string; }
 export interface BrowserEntry { name: string; url: string; title: string; last_visit: string | null; }
 export interface QosResult { os: string; message: string; needs_restart: boolean; }
-export interface UpdateInfo { current: string; latest: string; update_available: boolean; url: string; }
+export interface UpdateInfo { current: string; latest: string; update_available: boolean; dev_build_ahead?: boolean; url: string; }
 export interface DeviceInfo { ip: string; mac: string; vendor: string; }
 export interface DnsProfile { id: string; label_es: string; label_en: string; servers: string[]; }
 export interface RouterStatus { gateway: string; model: string; latency_ms: number | null; }

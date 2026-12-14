@@ -23,6 +23,14 @@ export async function checkUpdates(): Promise<void> {
       ($("#download-update-area") as HTMLElement).classList.remove("hidden");
       ($("#download-update-status") as HTMLElement).textContent = "";
       showToast("info", `${t("toast.update_avail")}: ${u.latest}`);
+    } else if (u.dev_build_ahead) {
+      // Build de desarrollo mas nueva que la ultima release publicada (CI
+      // deshabilitado o release sin publicar): NO es "todo al dia" - el
+      // mensaje anterior confundia exactamente este caso.
+      appendLog("warn", tf("log.dev_build_ahead", { current: u.current, latest: u.latest }));
+      showToast("warn", t("toast.dev_build_ahead"));
+      ($("#btn-download-update") as HTMLButtonElement).style.display = "none";
+      ($("#download-update-area") as HTMLElement).classList.add("hidden");
     } else {
       appendLog("info", tf("log.up_to_date", { current: u.current }));
       showToast("info", `${t("toast.up_to_date")} (${u.current})`);
