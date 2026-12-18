@@ -2,7 +2,7 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
-## [Unreleased]
+## [0.12.3] - 2026-12-18
 
 ### Corregido
 - **Windows en español: escaneo de dispositivos, gateway y contraseña Wi-Fi rotos** (reportado en uso real):
