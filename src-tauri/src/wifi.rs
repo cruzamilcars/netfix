@@ -406,6 +406,24 @@ fn parse_netsh_password(output: &str) -> Option<String> {
     None
 }
 
+/// ¿La linea de autenticacion del perfil dice red abierta?
+/// EN: "Authentication : Open" — ES: "Autenticacion : Abierta" (con o sin
+/// tilde segun la decodificacion de la salida de consola, por eso se busca
+/// el prefijo "autenticaci"). WPA2/WPA3/WEP -> false: sin clave legible el
+/// caller reporta falta de permisos, nunca "red abierta".
+fn netsh_authentication_is_open(content: &str) -> bool {
+    for raw in content.lines() {
+        let lower = raw.to_lowercase();
+        if lower.contains("authentication") || lower.contains("autenticaci") {
+            if let Some(v) = after_colon(raw) {
+                let v = v.trim().to_lowercase();
+                return v.contains("open") || v.contains("abiert") || v == "none" || v.contains("ningun");
+            }
+        }
+    }
+    false
+}
+
 fn current_ssid() -> Result<String, String> {
     let info = get_wifi_info()?;
     info.ssid
@@ -438,19 +456,17 @@ pub fn get_wifi_password() -> Result<WifiPassword, String> {
             if let Some(pwd) = parse_netsh_password(&content) {
                 Ok(WifiPassword { ssid, password: Some(pwd) })
             } else {
-                // Diferencia entre red abierta y falta de permisos
-                if low.contains("siguridad") || low.contains("security") {
-                    // Busca si la autenticación es abierta
-                    if low.contains("open") || low.contains("abierta") {
-                        Ok(WifiPassword { ssid, password: None })
-                    } else {
-                        Err("No se pudo leer la contraseña (red con clave pero sin permiso). Ejecuta NetFix como administrador y vuelve a intentar.".into())
-                    }
+                // Solo es "red abierta" si la AUTENTICACION lo dice. El
+                // fallback anterior (sin "security" en la salida -> abierta)
+                // etiquetaba redes WPA como abiertas en sistemas en
+                // espanol: la linea es "Autenticacion : WPA2-Personal",
+                // que no contiene ni "security" ni la (con typo) "siguridad".
+                if netsh_authentication_is_open(&content) {
+                    Ok(WifiPassword { ssid, password: None })
                 } else if content.trim().is_empty() {
                     Err("netsh no devolvió datos. Ejecuta NetFix como administrador.".into())
                 } else {
-                    // Probablemente red abierta
-                    Ok(WifiPassword { ssid, password: None })
+                    Err("No se pudo leer la contraseña (red con clave pero sin permiso). Ejecuta NetFix como administrador y vuelve a intentar.".into())
                 }
             }
         }
@@ -642,6 +658,20 @@ pub fn get_wifi_info() -> Result<WifiInfo, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn netsh_auth_open_solo_si_autenticacion_abierta() {
+        // Red WPA en espanol (el caso reportado): la linea es
+        // "Autenticacion : WPA2-Personal" — NO debe decir abierta.
+        let wpa = "    Autenticaci\u{f3}n : WPA2-Personal\n    Cifrado : CCMP\n";
+        assert!(!netsh_authentication_is_open(wpa));
+        // Abierta real en espanol e ingles.
+        assert!(netsh_authentication_is_open("    Autenticaci\u{f3}n : Abierta\n"));
+        assert!(netsh_authentication_is_open("    Authentication : Open\n"));
+        assert!(netsh_authentication_is_open("    Authentication : None\n"));
+        // Sin linea de autenticacion: nunca abierta por defecto.
+        assert!(!netsh_authentication_is_open("Contenido de la clave : ****\n"));
+    }
 
     #[test]
     fn parse_netsh_spanish() {
