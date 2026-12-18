@@ -339,13 +339,35 @@ pub(crate) fn finish_capture(mut child: Child) -> Result<i32, String> {
 }
 
 pub(crate) fn read_output_file(out_file: &Path) -> String {
-    let mut buf = String::new();
+    let mut bytes = Vec::new();
     if let Ok(mut f) = File::open(out_file) {
         use std::io::Read;
-        let _ = f.read_to_string(&mut buf);
+        let _ = f.read_to_end(&mut bytes);
     }
+    let decoded = decode_console_output(&bytes);
     let _ = fs::remove_file(out_file);
-    buf
+    decoded
+}
+
+/// Decodifica la salida de consola de Windows. La redirección `> archivo`
+/// escribe en el CODEPAGE de la consola (CP-850/CP-1252 en sistemas
+/// español) — NO es UTF-8 válido. `read_to_string` fallaba silenciosamente
+/// y devolvía cadena vacía: 0 dispositivos en el escaneo, gateway "no
+/// detectado" y contraseñas Wi-Fi inexistentes en cualquier sistema no
+/// inglés. Orden: BOM UTF-16 → UTF-8 → Latin-1 lossy (el ASCII de
+/// IPs/MACs/valores siempre sobrevive; los acentos pueden perder tilde).
+fn decode_console_output(bytes: &[u8]) -> String {
+    if bytes.starts_with(&[0xFF, 0xFE]) {
+        let utf16: Vec<u16> = bytes[2..]
+            .chunks_exact(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .collect();
+        return String::from_utf16_lossy(&utf16);
+    }
+    match std::str::from_utf8(bytes) {
+        Ok(s) => s.to_string(),
+        Err(_) => bytes.iter().map(|&b| b as char).collect(),
+    }
 }
 
 /// Ejecuta un comando tal cual, capturando la salida y registrándola en la consola.
@@ -752,4 +774,33 @@ pub fn save_export(app: AppHandle, filename: String, contents: String) -> Result
     let shown = dest.display().to_string();
     log(&app, "success", format!("{}: {shown}", tr("Exportado", "Exported")));
     Ok(shown)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decode_console_output_cp850_no_vacio() {
+        // CP-850 (consola es): 'á' = 0xA0 no es UTF-8 valido. Antes,
+        // read_to_string devolvia vacio silenciosamente (0 dispositivos,
+        // gateway no detectado, password inexistente). El fallback Latin-1
+        // conserva el ASCII de IPs/MACs/valores.
+        let bytes: Vec<u8> = b"  192.168.100.1         f4-b0-ff-6f-83-c0     din\xA0mico\r\nPuerta de enlace predeterminada . . . : 192.168.100.1\r\n".to_vec();
+        let out = decode_console_output(&bytes);
+        assert!(out.contains("192.168.100.1"), "salida: {out}");
+        assert!(out.contains("f4-b0-ff-6f-83-c0"), "salida: {out}");
+        assert!(out.contains("Puerta de enlace predeterminada"), "salida: {out}");
+        assert!(!out.is_empty());
+    }
+
+    #[test]
+    fn decode_console_output_utf8_y_utf16() {
+        assert_eq!(decode_console_output("hola ñ".as_bytes()), "hola ñ");
+        let mut utf16: Vec<u8> = vec![0xFF, 0xFE];
+        for unit in "Hola ñ".encode_utf16() {
+            utf16.extend_from_slice(&unit.to_le_bytes());
+        }
+        assert_eq!(decode_console_output(&utf16), "Hola ñ");
+    }
 }

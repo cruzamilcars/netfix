@@ -79,17 +79,50 @@ fn windows_gateway(app: &AppHandle) -> Result<String, String> {
     let out = temp_path("netfix_route", "log");
     let _ = run_capture_silent(&["ipconfig"].as_slice(), &out);
     let content = read_output_file(&out);
+    parse_windows_gateway(&content).map(|ip| {
+        log(app, "info", format!("{}: {ip}", tr("Gateway detectado", "Gateway detected")));
+        ip
+    }).ok_or_else(|| tr("No se detectó gateway predeterminado", "No default gateway detected").to_string())
+}
+
+/// Puerta de enlace desde `ipconfig` localizado (EN "Default Gateway" /
+/// ES "Puerta de enlace predeterminada"). Multiples adaptadores: se
+/// prefiere el primer gateway IPv4 valido; si solo hay IPv6 link-local
+/// (fe80::1%3, comun con DHCPv6-only), se devuelve sin el zone-id.
+/// Las lineas con valor vacio (VPNs sin gateway) se ignoran.
+pub fn parse_windows_gateway(content: &str) -> Option<String> {
+    let mut ipv6_fallback: Option<String> = None;
     for line in content.lines() {
-        if let Some(rest) = line.trim().strip_prefix("Default Gateway") {
-            if let Some(ip) = rest.split(':').last().map(|s| s.trim()) {
-                if !ip.is_empty() && ip.contains('.') && !ip.contains("诊断") && !ip.contains("diagnos") {
-                    log(app, "info", format!("{}: {ip}", tr("Gateway detectado", "Gateway detected")));
-                    return Ok(ip.to_string());
-                }
+        let lower = line.to_lowercase();
+        if !(lower.contains("default gateway") || lower.contains("puerta de enlace")) {
+            continue;
+        }
+        // El valor va tras el separador " : " (el ultimo): con IPv6 los ':'
+        // internos no deben confundirse con el separador de la etiqueta.
+        let value = match line.rfind(" : ") {
+            Some(idx) => line[idx + 3..].trim(),
+            None => match line.rfind(':') {
+                Some(idx) => line[idx + 1..].trim(),
+                None => continue,
+            },
+        };
+        if value.is_empty() {
+            continue;
+        }
+        let token = value.split_whitespace().next().unwrap_or("");
+        let host = token.split('%').next().unwrap_or(token);
+        let Some(safe) = sanitize_gateway_host(host) else {
+            continue;
+        };
+        if safe.contains(':') {
+            if ipv6_fallback.is_none() {
+                ipv6_fallback = Some(safe);
             }
+        } else {
+            return Some(safe);
         }
     }
-    Err(tr("No se detectó gateway predeterminado", "No default gateway detected").into())
+    ipv6_fallback
 }
 
 fn unix_gateway(app: &AppHandle) -> Result<String, String> {
@@ -505,6 +538,33 @@ mod tests {
         assert_eq!(xml_escape("abc&123<def>\"ghi\"'j"), "abc&amp;123&lt;def&gt;&quot;ghi&quot;&apos;j");
         // Texto limpio sale intacto (cero regresion).
         assert_eq!(xml_escape("MiRed-5G"), "MiRed-5G");
+    }
+
+    #[test]
+    fn parse_windows_gateway_es_y_en_multilinea() {
+        // ipconfig en espanol con varias tarjetas: vacios ignorados.
+        let es = "\
+Adaptador desconocido Tailscale:\r
+   Puerta de enlace predeterminada . . . . . : \r
+Adaptador de LAN inal\u{e1}mbrica Wi-Fi:\r
+   Puerta de enlace predeterminada . . . . . : 192.168.100.1\r
+";
+        assert_eq!(parse_windows_gateway(es).as_deref(), Some("192.168.100.1"));
+
+        // EN clasico.
+        let en = "   Default Gateway . . . . . . . . . : 10.0.0.1\n";
+        assert_eq!(parse_windows_gateway(en).as_deref(), Some("10.0.0.1"));
+
+        // Solo IPv6 link-local (caso real del reporte): zone-id fuera.
+        let v6 = "   Puerta de enlace predeterminada . . . . . : fe80::1%3\n";
+        assert_eq!(parse_windows_gateway(v6).as_deref(), Some("fe80::1"));
+
+        // Prefiere IPv4 aunque un IPv6 aparezca antes.
+        let mixed = "   Default Gateway . . . : fe80::1%12\n   Default Gateway . . . : 172.16.0.1\n";
+        assert_eq!(parse_windows_gateway(mixed).as_deref(), Some("172.16.0.1"));
+
+        assert_eq!(parse_windows_gateway(""), None);
+        assert_eq!(parse_windows_gateway("sin gateway aqui"), None);
     }
 
     #[test]

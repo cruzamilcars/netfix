@@ -2,6 +2,17 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
+## [Unreleased]
+
+### Corregido
+- **Windows en español: escaneo de dispositivos, gateway y contraseña Wi-Fi rotos** (reportado en uso real):
+  - Causa raíz: `read_output_file` usaba `read_to_string` (UTF-8) sobre salidas de consola en CP-850 — cualquier carácter acentuado invalidaba todo el archivo y se leía vacío en silencio: 0 dispositivos, gateway "no detectado" (rompía router/UPnP/Fritz/panel) y contraseña Wi-Fi inexistente.
+  - Nuevo `decode_console_output`: UTF-16 BOM → UTF-8 → Latin-1 lossy. El ASCII (IPs/MACs/valores) siempre sobrevive.
+  - `parse_arp`: cabeceras localizadas ("Interfaz:"), tipo sin exigir keyword (`dinámico`/`dynamic`), filtro de multicast/reservado (224+).
+  - `parse_windows_gateway`: "Puerta de enlace predeterminada" multilínea multi-adaptador, preferencia IPv4 y fallback IPv6 link-local sin zone-id (`fe80::1%3` → `fe80::1`).
+  - Contraseña Wi-Fi: la clasificación "red abierta" ahora depende de la línea de autenticación real (`Autenticacion : Abierta` / `Authentication : Open`); sin ella nunca se etiqueta abierta. Corregido el typo `"siguridad"` y el fallback "probablemente abierta" que etiquetaba redes WPA como abiertas.
+  - 89 tests Rust (5 nuevos con salidas reales en español: ARP, gateway ES/EN/IPv6-only, auth abierta vs WPA, decodificación CP-850/UTF-16).
+
 ## [0.12.2] - 2026-12-12
 
 ### Añadido

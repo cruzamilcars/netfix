@@ -156,7 +156,14 @@ fn parse_arp(content: &str) -> Result<Vec<DeviceInfo>, String> {
     let mut devices = Vec::new();
     for line in content.lines() {
         let trimmed = line.trim();
-        if trimmed.is_empty() || trimmed.starts_with("Interface") || trimmed.starts_with("---") || trimmed.contains("negative") {
+        // Cabeceras de interfaz localizadas: "Interface: ..." (EN) e
+        // "Interfaz: ... --- 0x3" (ES) — se saltan por forma, no por palabra.
+        if trimmed.is_empty()
+            || trimmed.starts_with("---")
+            || trimmed.starts_with("Interface")
+            || trimmed.starts_with("Interfaz")
+            || trimmed.contains("negative")
+        {
             continue;
         }
         // Normalize dashes to colons for MAC comparison
@@ -164,10 +171,18 @@ fn parse_arp(content: &str) -> Result<Vec<DeviceInfo>, String> {
         let parts: Vec<&str> = normalized.split_whitespace().collect();
         match parts.len() {
             3 => {
-                // Windows: "192.168.1.1  aa:bb:cc:dd:ee:ff  dynamic"
+                // Windows: "192.168.1.1  aa-bb-cc-dd-ee-ff  dynamic|din?mico"
+                // El tipo (3er token) es LOCALIZADO: no se exige keyword.
                 let ip = parts[0].to_string();
                 let mac = parts[1].to_string();
-                if mac.contains(':') && ip.contains('.') && mac.to_uppercase() != "FF:FF:FF:FF:FF:FF" {
+                // Multicast/reservado (224-255 en la primera octava) no son
+                // dispositivos: la tabla arp real los trae como "estaticos".
+                let first_octet: u32 = ip.split('.').next().and_then(|s| s.parse().ok()).unwrap_or(0);
+                if mac.contains(':')
+                    && ip.contains('.')
+                    && mac.to_uppercase() != "FF:FF:FF:FF:FF:FF"
+                    && first_octet < 224
+                {
                     devices.push(DeviceInfo { ip, mac: mac.to_uppercase(), vendor: lookup_vendor(&mac) });
                 }
             }
@@ -946,6 +961,25 @@ nameserver 149.112.112.112
             vec!["9.9.9.9", "149.112.112.112"]
         );
         assert!(parse_resolv_conf("# solo comentarios").is_empty());
+    }
+
+    #[test]
+    fn parse_arp_windows_es_real() {
+        // Salida real capturada en Windows en espanol (el caso reportado:
+        // "Dispositivos encontrados: 0" con dispositivos en la tabla).
+        let input = "\
+Interfaz: 192.168.100.3 --- 0x3\r
+  Direcci\u{f3}n de Internet          Direcci\u{f3}n f\u{ed}sica      Tipo\r
+  192.168.100.1         f4-b0-ff-6f-83-c0     din\u{e1}mico\r
+  192.168.100.8         cc-ba-bd-89-e2-d7     din\u{e1}mico\r
+  192.168.100.255       ff-ff-ff-ff-ff-ff     est\u{e1}tico\r
+  224.0.0.22            01-00-5e-00-00-16     est\u{e1}tico\r
+";
+        let devices = parse_arp(input).unwrap();
+        assert_eq!(devices.len(), 2);
+        assert_eq!(devices[0].ip, "192.168.100.1");
+        assert_eq!(devices[0].mac, "F4:B0:FF:6F:83:C0");
+        assert_eq!(devices[1].ip, "192.168.100.8");
     }
 
     #[test]
