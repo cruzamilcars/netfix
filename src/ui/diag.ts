@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { debounce } from "../utils/async";
 import { isLocalHost } from "../utils/net";
 import { t, tf } from "../i18n";
-import type { BatteryHealth, DiskHealth, NetworkInfo, PingResult, PostureCheck, StartupItem, WifiInfo, WifiPassword } from "../types";
+import type { BatteryHealth, DiskHealth, NetworkInfo, PingResult, PostureCheck, StartupItem, SystemUptime, WifiInfo, WifiPassword } from "../types";
 import { $, getCached, setCache, deduped, ui } from "./dom";
 import { appendLog } from "./console";
 import { showToast } from "./toasts";
@@ -366,6 +366,58 @@ function renderSecurityPosture(box: HTMLDivElement, checks: PostureCheck[]): voi
     report += `${postureIdLabel(c.id)}: ${postureStatusLabel(c.status)}\n`;
   }
   diagAdd("Postura de seguridad", report);
+}
+
+export async function showSystemUptime(): Promise<void> {
+  const box = $("#uptime-out") as HTMLDivElement;
+
+  const cached = getCached<SystemUptime>("uptime");
+  if (cached) {
+    renderSystemUptime(box, cached);
+    showToast("info", t("toast.uptime_cached"));
+    return;
+  }
+
+  box.innerHTML = "";
+  box.append(spinnerEl());
+  showProgress();
+  try {
+    const up = await deduped("uptime", () => invoke<SystemUptime>("system_uptime"));
+    setCache("uptime", up);
+    renderSystemUptime(box, up);
+  } catch (e) {
+    box.innerHTML = "";
+    box.append(cardRow(t("row.error"), String(e)));
+  } finally {
+    hideProgress();
+  }
+}
+
+function formatUptime(totalSeconds: number): string {
+  const days = Math.floor(totalSeconds / 86400);
+  const hours = Math.floor((totalSeconds % 86400) / 3600);
+  const mins = Math.floor((totalSeconds % 3600) / 60);
+  if (days > 0) {
+    return tf("uptime.days", { d: String(days), h: String(hours) });
+  }
+  if (hours > 0) {
+    return tf("uptime.hours", { h: String(hours), m: String(mins) });
+  }
+  return tf("uptime.mins", { m: String(Math.max(mins, 1)) });
+}
+
+function renderSystemUptime(box: HTMLDivElement, up: SystemUptime): void {
+  box.innerHTML = "";
+  const uptimeText = up.uptime_seconds != null ? formatUptime(up.uptime_seconds) : t("uptime.unknown");
+  const rebootText =
+    up.reboot_pending === true
+      ? t("uptime.reboot_pending")
+      : up.reboot_pending === false
+        ? t("uptime.reboot_none")
+        : t("uptime.unknown");
+  box.append(cardRow(t("uptime.label"), uptimeText));
+  box.append(cardRow(t("uptime.reboot_label"), rebootText));
+  diagAdd("Sistema", `${t("uptime.label")}: ${uptimeText} · ${t("uptime.reboot_label")}: ${rebootText}\n`);
 }
 
 export async function showWifiPassword(): Promise<void> {

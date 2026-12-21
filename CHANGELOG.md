@@ -2,6 +2,14 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
+## [Unreleased]
+
+### Añadido
+- **Sistema: uptime y reinicio pendiente** — nueva tarjeta en Diagnóstico (solo lectura):
+  - "¿Cuándo reinició esto por última vez?" y "¿hay un reinicio esperando que Windows impondrá?" en un clic. Windows vía CIM (`Win32_OperatingSystem.LastBootUpTime`) + claves CBS/WindowsUpdate/PendingFileRenameOperations; macOS vía `kern.boottime` (reinicio pendiente → sin datos, honesto).
+  - Valores absurdos (negativos, >10 años) caen en "Sin datos" — nunca se inventa un uptime.
+  - 92 tests Rust (3 nuevos: JSON básico, nulls/absurdos, boottime real). Evidencia en máquina Windows: uptime real leído (17494 s) sin CBS pendiente.
+
 ## [0.12.3] - 2026-12-18
 
 ### Corregido

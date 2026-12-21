@@ -11,6 +11,7 @@ mod router_admin;
 mod shield;
 mod startup;
 mod storage;
+mod uptime;
 mod wifi;
 
 use admin::{check_updates, download_latest_release, get_app_version, is_admin, relaunch_as_admin};
@@ -28,6 +29,7 @@ use storage::disk_health;
 use battery::battery_health;
 use posture::security_posture;
 use startup::startup_items;
+use uptime::system_uptime;
 use router_admin::{detect_fritz, fritz_get_wifi, fritz_set_ssid, fritz_set_channel, fritz_set_password, open_router_panel};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -51,6 +53,7 @@ pub fn run() {
             startup_items,
             current_dns_servers,
             security_posture,
+            system_uptime,
             download_latest_release,
             ping_host,
             trace_route,
