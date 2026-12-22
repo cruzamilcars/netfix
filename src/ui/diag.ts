@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { debounce } from "../utils/async";
 import { isLocalHost } from "../utils/net";
 import { t, tf } from "../i18n";
-import type { BatteryHealth, DiskHealth, HostsEntry, NetworkInfo, PingResult, PostureCheck, StartupItem, SystemUptime, WifiInfo, WifiPassword } from "../types";
+import type { ArpCheck, BatteryHealth, DiskHealth, HostsEntry, NetworkInfo, PingResult, PostureCheck, StartupItem, SystemUptime, WifiInfo, WifiPassword } from "../types";
 import { $, getCached, setCache, deduped, ui } from "./dom";
 import { appendLog } from "./console";
 import { showToast } from "./toasts";
@@ -469,6 +469,56 @@ function renderHostsAudit(box: HTMLDivElement, entries: HostsEntry[]): void {
     report += `${e.hostname} -> ${e.ip} [${hostsStatusLabel(e.status)}]\n`;
   }
   diagAdd("Hosts", report);
+}
+
+export async function showArpWatch(): Promise<void> {
+  const box = $("#arp-out") as HTMLDivElement;
+
+  const cached = getCached<ArpCheck[]>("arpwatch");
+  if (cached) {
+    renderArpWatch(box, cached);
+    showToast("info", t("toast.arp_cached"));
+    return;
+  }
+
+  box.innerHTML = "";
+  box.append(spinnerEl());
+  showProgress();
+  try {
+    const checks = await deduped("arpwatch", () => invoke<ArpCheck[]>("arp_watch"));
+    setCache("arpwatch", checks);
+    renderArpWatch(box, checks);
+  } catch (e) {
+    box.innerHTML = "";
+    box.append(cardRow(t("row.error"), String(e)));
+  } finally {
+    hideProgress();
+  }
+}
+
+function arpIdLabel(id: string): string {
+  switch (id) {
+    case "duplicate_ip": return t("arp.duplicate_ip");
+    case "mac_fanout": return t("arp.mac_fanout");
+    case "gateway_arp": return t("arp.gateway");
+    default: return id;
+  }
+}
+
+function renderArpWatch(box: HTMLDivElement, checks: ArpCheck[]): void {
+  box.innerHTML = "";
+  if (checks.length === 0) {
+    box.append(cardRow(t("row.status"), t("arp.none")));
+    diagAdd("ARP", "Sin comprobaciones disponibles\n");
+    return;
+  }
+  let report = "";
+  for (const c of checks) {
+    const detail = c.detail ? ` · ${c.detail}` : "";
+    box.append(cardRow(arpIdLabel(c.id), `${postureStatusLabel(c.status)}${detail}`));
+    report += `${arpIdLabel(c.id)}: ${postureStatusLabel(c.status)}${detail}\n`;
+  }
+  diagAdd("ARP", report);
 }
 
 export async function showWifiPassword(): Promise<void> {

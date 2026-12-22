@@ -5,6 +5,10 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 ## [Unreleased]
 
 ### Añadido
+- **ARP (capa 2): detección de spoofing** — nueva tarjeta en Diagnóstico (solo lectura):
+  - Huellas del envenenamiento ARP en la propia tabla: misma IP con dos MACs, una MAC anunciando ≥5 IPs (proxy-ARP de herramienta de interceptación), y MAC del gateway ausente o de multicast/broadcast.
+  - Windows (`arp -a` multi-interfaz + gateway de ipconfig) y macOS/Linux (`arp -a` BSD sin check de gateway inventado). Broadcast/multicast se excluyen como candidatos.
+  - 102 tests Rust (5 nuevos: parser Win-ES/BSD con salidas reales, IP duplicada, abanico, gateway ok/multicast/ausente, tabla limpia todo-ok).
 - **Archivo hosts: auditoría anti-hijack** — nueva tarjeta en Diagnóstico (solo lectura):
   - El hijack por hosts redirige bancos/updates/GitHub a IPs privadas antes de que el DNS responda. NetFix lista todas las entradas y marca en riesgo las sensibles (sufijos microsoft/google/github/paypal/bancos/.gov…) apuntando a IP privada/reservada; los bloqueos locales a 127.0.0.1 (tipo adblock) se distinguen como informativos, no riesgo.
   - Windows (`%SystemRoot%\System32\drivers\etc\hosts`) y macOS/Linux (`/etc/hosts`), mismas reglas. Los riesgos aparecen primero en la lista y en el informe exportado.
