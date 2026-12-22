@@ -5,6 +5,8 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 ## [Unreleased]
 
 ### Añadido
+- **Spooler de impresión** — nueva tarjeta en Diagnóstico (solo lectura): estado del servicio de cola de impresión — si no imprimes nunca, corriendo es superficie de ataque sin beneficio (familia PrintNightmare). Windows vía `sc query` con código numérico locale-independiente (4=RUNNING), macOS vía `launchctl list org.cups.cupsd`, Linux vía `systemctl is-active cups`. Estados desconocidos se reportan como tales, nunca inventados.
+  - 109 tests Rust (2 nuevos: parseo sc EN/ES por código numérico, launchctl corriendo/detenido).
 - **Wake-on-LAN** — nueva tarjeta en Diagnóstico: envía el magic packet UDP (102 bytes, puerto 9) a la MAC indicada para encender un equipo dormido de la red. La MAC se valida estricta (6 octetos hex en formatos `:`/`-`/`.`/plano; broadcast y multicast rechazados) antes de construir nada.
   - 107 tests Rust (5 nuevos: formatos usuales, rechazo de basura/IPs, broadcast/multicast, estructura canónica del paquete, formato normalizado).
 - **ARP (capa 2): detección de spoofing** — nueva tarjeta en Diagnóstico (solo lectura):
