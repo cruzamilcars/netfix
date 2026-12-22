@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { debounce } from "../utils/async";
 import { isLocalHost } from "../utils/net";
 import { t, tf } from "../i18n";
-import type { BatteryHealth, DiskHealth, NetworkInfo, PingResult, PostureCheck, StartupItem, SystemUptime, WifiInfo, WifiPassword } from "../types";
+import type { BatteryHealth, DiskHealth, HostsEntry, NetworkInfo, PingResult, PostureCheck, StartupItem, SystemUptime, WifiInfo, WifiPassword } from "../types";
 import { $, getCached, setCache, deduped, ui } from "./dom";
 import { appendLog } from "./console";
 import { showToast } from "./toasts";
@@ -418,6 +418,57 @@ function renderSystemUptime(box: HTMLDivElement, up: SystemUptime): void {
   box.append(cardRow(t("uptime.label"), uptimeText));
   box.append(cardRow(t("uptime.reboot_label"), rebootText));
   diagAdd("Sistema", `${t("uptime.label")}: ${uptimeText} · ${t("uptime.reboot_label")}: ${rebootText}\n`);
+}
+
+export async function showHostsAudit(): Promise<void> {
+  const box = $("#hosts-out") as HTMLDivElement;
+
+  const cached = getCached<HostsEntry[]>("hosts");
+  if (cached) {
+    renderHostsAudit(box, cached);
+    showToast("info", t("toast.hosts_cached"));
+    return;
+  }
+
+  box.innerHTML = "";
+  box.append(spinnerEl());
+  showProgress();
+  try {
+    const entries = await deduped("hosts", () => invoke<HostsEntry[]>("hosts_audit"));
+    setCache("hosts", entries);
+    renderHostsAudit(box, entries);
+  } catch (e) {
+    box.innerHTML = "";
+    box.append(cardRow(t("row.error"), String(e)));
+  } finally {
+    hideProgress();
+  }
+}
+
+function hostsStatusLabel(status: string): string {
+  switch (status) {
+    case "risk": return t("hosts.status.risk");
+    case "local_block": return t("hosts.status.local_block");
+    default: return t("hosts.status.ok");
+  }
+}
+
+function renderHostsAudit(box: HTMLDivElement, entries: HostsEntry[]): void {
+  box.innerHTML = "";
+  if (entries.length === 0) {
+    box.append(cardRow(t("row.status"), t("hosts.none")));
+    diagAdd("Hosts", "Sin entradas\n");
+    return;
+  }
+  const risks = entries.filter((e) => e.status === "risk");
+  let report = `${entries.length} entradas, ${risks.length} en riesgo\n`;
+  // Primero los riesgos: son la razon de abrir la tarjeta.
+  const ordered = [...risks, ...entries.filter((e) => e.status !== "risk")];
+  for (const e of ordered) {
+    box.append(cardRow(e.hostname, `${e.ip} · ${hostsStatusLabel(e.status)}`));
+    report += `${e.hostname} -> ${e.ip} [${hostsStatusLabel(e.status)}]\n`;
+  }
+  diagAdd("Hosts", report);
 }
 
 export async function showWifiPassword(): Promise<void> {

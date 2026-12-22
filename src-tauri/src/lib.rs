@@ -2,6 +2,7 @@ mod admin;
 mod battery;
 mod diag;
 mod history;
+mod hosts;
 mod i18n;
 mod monitor;
 mod net_ops;
@@ -30,6 +31,7 @@ use battery::battery_health;
 use posture::security_posture;
 use startup::startup_items;
 use uptime::system_uptime;
+use hosts::hosts_audit;
 use router_admin::{detect_fritz, fritz_get_wifi, fritz_set_ssid, fritz_set_channel, fritz_set_password, open_router_panel};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -54,6 +56,7 @@ pub fn run() {
             current_dns_servers,
             security_posture,
             system_uptime,
+            hosts_audit,
             download_latest_release,
             ping_host,
             trace_route,
