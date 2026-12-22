@@ -11,6 +11,7 @@ mod posture;
 mod qos;
 mod router_admin;
 mod shield;
+mod spooler;
 mod startup;
 mod storage;
 mod uptime;
@@ -36,6 +37,7 @@ use uptime::system_uptime;
 use hosts::hosts_audit;
 use arpwatch::arp_watch;
 use wol::wol_send;
+use spooler::spooler_status;
 use router_admin::{detect_fritz, fritz_get_wifi, fritz_set_ssid, fritz_set_channel, fritz_set_password, open_router_panel};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -63,6 +65,7 @@ pub fn run() {
             hosts_audit,
             arp_watch,
             wol_send,
+            spooler_status,
             download_latest_release,
             ping_host,
             trace_route,

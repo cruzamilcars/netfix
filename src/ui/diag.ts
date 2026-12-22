@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { debounce } from "../utils/async";
 import { isLocalHost } from "../utils/net";
 import { t, tf } from "../i18n";
-import type { ArpCheck, BatteryHealth, DiskHealth, HostsEntry, NetworkInfo, PingResult, PostureCheck, StartupItem, SystemUptime, WifiInfo, WifiPassword, WolResult } from "../types";
+import type { ArpCheck, BatteryHealth, DiskHealth, HostsEntry, NetworkInfo, PingResult, PostureCheck, SpoolerStatus, StartupItem, SystemUptime, WifiInfo, WifiPassword, WolResult } from "../types";
 import { $, getCached, setCache, deduped, ui } from "./dom";
 import { appendLog } from "./console";
 import { showToast } from "./toasts";
@@ -519,6 +519,43 @@ function renderArpWatch(box: HTMLDivElement, checks: ArpCheck[]): void {
     report += `${arpIdLabel(c.id)}: ${postureStatusLabel(c.status)}${detail}\n`;
   }
   diagAdd("ARP", report);
+}
+
+export async function showSpoolerStatus(): Promise<void> {
+  const box = $("#spooler-out") as HTMLDivElement;
+
+  const cached = getCached<SpoolerStatus>("spooler");
+  if (cached) {
+    renderSpoolerStatus(box, cached);
+    showToast("info", t("toast.spooler_cached"));
+    return;
+  }
+
+  box.innerHTML = "";
+  box.append(spinnerEl());
+  showProgress();
+  try {
+    const st = await deduped("spooler", () => invoke<SpoolerStatus>("spooler_status"));
+    setCache("spooler", st);
+    renderSpoolerStatus(box, st);
+  } catch (e) {
+    box.innerHTML = "";
+    box.append(cardRow(t("row.error"), String(e)));
+  } finally {
+    hideProgress();
+  }
+}
+
+function renderSpoolerStatus(box: HTMLDivElement, st: SpoolerStatus): void {
+  box.innerHTML = "";
+  const label =
+    st.status === "risk"
+      ? t("spooler.running_risk")
+      : st.status === "ok"
+        ? t("spooler.stopped_ok")
+        : t("spooler.unknown");
+  box.append(cardRow(t("spooler.label"), label));
+  diagAdd("Spooler", `${t("spooler.label")}: ${label}\n`);
 }
 
 export async function sendWol(): Promise<void> {
