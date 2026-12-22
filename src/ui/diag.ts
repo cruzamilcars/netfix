@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { debounce } from "../utils/async";
 import { isLocalHost } from "../utils/net";
 import { t, tf } from "../i18n";
-import type { ArpCheck, BatteryHealth, DiskHealth, HostsEntry, NetworkInfo, PingResult, PostureCheck, SpoolerStatus, StartupItem, SystemUptime, WifiInfo, WifiPassword, WolResult } from "../types";
+import type { ArpCheck, BatteryHealth, DiskHealth, HostsEntry, NetworkInfo, PingResult, PostureCheck, SavedNetwork, SpoolerStatus, StartupItem, SystemUptime, WifiInfo, WifiPassword, WolResult } from "../types";
 import { $, getCached, setCache, deduped, ui } from "./dom";
 import { appendLog } from "./console";
 import { showToast } from "./toasts";
@@ -519,6 +519,48 @@ function renderArpWatch(box: HTMLDivElement, checks: ArpCheck[]): void {
     report += `${arpIdLabel(c.id)}: ${postureStatusLabel(c.status)}${detail}\n`;
   }
   diagAdd("ARP", report);
+}
+
+export async function showSavedWifiNetworks(): Promise<void> {
+  const box = $("#savedwifi-out") as HTMLDivElement;
+
+  const cached = getCached<SavedNetwork[]>("savedwifi");
+  if (cached) {
+    renderSavedWifiNetworks(box, cached);
+    showToast("info", t("toast.savedwifi_cached"));
+    return;
+  }
+
+  box.innerHTML = "";
+  box.append(spinnerEl());
+  showProgress();
+  try {
+    const nets = await deduped("savedwifi", () => invoke<SavedNetwork[]>("saved_wifi_networks"));
+    setCache("savedwifi", nets);
+    renderSavedWifiNetworks(box, nets);
+  } catch (e) {
+    box.innerHTML = "";
+    box.append(cardRow(t("row.error"), String(e)));
+  } finally {
+    hideProgress();
+  }
+}
+
+function renderSavedWifiNetworks(box: HTMLDivElement, nets: SavedNetwork[]): void {
+  box.innerHTML = "";
+  if (nets.length === 0) {
+    box.append(cardRow(t("row.status"), t("savedwifi.none")));
+    diagAdd("Redes guardadas", "Sin perfiles\n");
+    return;
+  }
+  let report = "";
+  for (const n of nets) {
+    const sec = n.security_level ? secLabel(n.security_level) : t("savedwifi.unknown_sec");
+    const auth = n.auth ? `${n.auth} · ${sec}` : sec;
+    box.append(cardRow(n.ssid, auth));
+    report += `${n.ssid}: ${auth}\n`;
+  }
+  diagAdd("Redes guardadas", report);
 }
 
 export async function showSpoolerStatus(): Promise<void> {

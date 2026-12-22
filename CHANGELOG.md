@@ -5,6 +5,8 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 ## [Unreleased]
 
 ### Añadido
+- **Redes guardadas** — nueva tarjeta en Diagnóstico (solo lectura): perfiles Wi-Fi del equipo con su autenticación y nivel de seguridad (mismo criterio que la tarjeta Wi-Fi), incluidos los heredados abiertos/WEP que Windows sigue intentando en automático. Windows vía `netsh wlan show profiles` + `show profile` sin `key=clear` (la contraseña nunca se lee); macOS vía `networksetup -listpreferredwirelessnetworks`; Linux vía `nmcli`. Parsers ES/EN con salidas reales capturadas.
+  - 113 tests Rust (4 nuevos: nombres ES reales con dedup, EN con sección de grupo fuera, autenticación ES/EN, lista networksetup).
 - **Spooler de impresión** — nueva tarjeta en Diagnóstico (solo lectura): estado del servicio de cola de impresión — si no imprimes nunca, corriendo es superficie de ataque sin beneficio (familia PrintNightmare). Windows vía `sc query` con código numérico locale-independiente (4=RUNNING), macOS vía `launchctl list org.cups.cupsd`, Linux vía `systemctl is-active cups`. Estados desconocidos se reportan como tales, nunca inventados.
   - 109 tests Rust (2 nuevos: parseo sc EN/ES por código numérico, launchctl corriendo/detenido).
 - **Wake-on-LAN** — nueva tarjeta en Diagnóstico: envía el magic packet UDP (102 bytes, puerto 9) a la MAC indicada para encender un equipo dormido de la red. La MAC se valida estricta (6 octetos hex en formatos `:`/`-`/`.`/plano; broadcast y multicast rechazados) antes de construir nada.
