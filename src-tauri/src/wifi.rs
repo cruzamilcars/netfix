@@ -95,7 +95,7 @@ fn wifi_generation(radio: &str) -> Option<&'static str> {
 /// Devuelve código estable para que el frontend lo etiquete en ES/EN:
 /// "best" (WPA3) | "good" (WPA2) | "fair" (WPA v1/mixto/OWE) |
 /// "weak" (WEP) | "open" (abierta). None si no se reconoce.
-fn security_assessment(auth: &str) -> Option<&'static str> {
+pub(crate) fn security_assessment(auth: &str) -> Option<&'static str> {
     let low = auth.to_lowercase();
     let l = low.as_str();
     if l.contains("wpa3") {
@@ -143,7 +143,7 @@ fn enrich_wifi_info(mut info: WifiInfo) -> WifiInfo {
 }
 
 /// Extrae "valor" de una línea "clave : valor" (netsh/airport usan ese formato).
-fn after_colon(line: &str) -> Option<&str> {
+pub(crate) fn after_colon(line: &str) -> Option<&str> {
     let idx = line.find(':')?;
     let rest = line[idx + 1..].trim();
     if rest.is_empty() {

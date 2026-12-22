@@ -18,6 +18,7 @@ export interface HostsEntry { ip: string; hostname: string; status: "ok" | "risk
 export interface ArpCheck { id: "duplicate_ip" | "mac_fanout" | "gateway_arp"; status: "ok" | "risk" | "unknown"; detail: string; }
 export interface WolResult { mac: string; packet_bytes: number; target: string; }
 export interface SpoolerStatus { running: boolean; status: "risk" | "ok" | "unknown"; detail: string; }
+export interface SavedNetwork { ssid: string; auth: string | null; security_level: string | null; }
 export interface WifiInfo { connected: boolean; ssid: string | null; bssid: string | null; signal_percent: number | null; signal_dbm: number | null; channel: string | null; band: string | null; radio_type: string | null; wifi_generation: string | null; auth: string | null; security_level: string | null; tx_rate_mbps: number | null; rx_rate_mbps: number | null; }
 export interface WifiPassword { ssid: string; password: string | null; }
 export interface PingResult { output: string; packets_received: number | null; avg_ms: number | null; }
