@@ -5,6 +5,10 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 ## [Unreleased]
 
 ### Añadido
+- **Archivo hosts: auditoría anti-hijack** — nueva tarjeta en Diagnóstico (solo lectura):
+  - El hijack por hosts redirige bancos/updates/GitHub a IPs privadas antes de que el DNS responda. NetFix lista todas las entradas y marca en riesgo las sensibles (sufijos microsoft/google/github/paypal/bancos/.gov…) apuntando a IP privada/reservada; los bloqueos locales a 127.0.0.1 (tipo adblock) se distinguen como informativos, no riesgo.
+  - Windows (`%SystemRoot%\System32\drivers\etc\hosts`) y macOS/Linux (`/etc/hosts`), mismas reglas. Los riesgos aparecen primero en la lista y en el informe exportado.
+  - 97 tests Rust (5 nuevos: comentarios/vacíos, hijack sensible clásico, bloqueo local no-riesgo, sensible a IP pública ok, multi-host por línea).
 - **Sistema: uptime y reinicio pendiente** — nueva tarjeta en Diagnóstico (solo lectura):
   - "¿Cuándo reinició esto por última vez?" y "¿hay un reinicio esperando que Windows impondrá?" en un clic. Windows vía CIM (`Win32_OperatingSystem.LastBootUpTime`) + claves CBS/WindowsUpdate/PendingFileRenameOperations; macOS vía `kern.boottime` (reinicio pendiente → sin datos, honesto).
   - Valores absurdos (negativos, >10 años) caen en "Sin datos" — nunca se inventa un uptime.
