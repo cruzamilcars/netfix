@@ -1,4 +1,5 @@
 mod admin;
+mod arpwatch;
 mod battery;
 mod diag;
 mod history;
@@ -32,6 +33,7 @@ use posture::security_posture;
 use startup::startup_items;
 use uptime::system_uptime;
 use hosts::hosts_audit;
+use arpwatch::arp_watch;
 use router_admin::{detect_fritz, fritz_get_wifi, fritz_set_ssid, fritz_set_channel, fritz_set_password, open_router_panel};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -57,6 +59,7 @@ pub fn run() {
             security_posture,
             system_uptime,
             hosts_audit,
+            arp_watch,
             download_latest_release,
             ping_host,
             trace_route,

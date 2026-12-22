@@ -18,7 +18,7 @@ import { TAB_ORDER, switchTab } from "./ui/tabs";
 import { askConfirm, closeModal, closeShortcuts } from "./ui/modal";
 import { run } from "./ui/actions";
 import {
-  doPing, doTrace, doNslookup, exportDiagReport, showBatteryHealth, showDiskHealth, showHostsAudit, showNetInfo, showSecurityPosture, showStartupItems, showSystemUptime, showWifiInfo, showWifiPassword,
+  doPing, doTrace, doNslookup, exportDiagReport, showArpWatch, showBatteryHealth, showDiskHealth, showHostsAudit, showNetInfo, showSecurityPosture, showStartupItems, showSystemUptime, showWifiInfo, showWifiPassword,
 } from "./ui/diag";
 import { renderMonitor, startMonitor, stopMonitor } from "./ui/monitor";
 import { flushDnsCache, loadBrowsers, renderHistoryList, exportHistoryCsv, showDnsCache } from "./ui/history";
@@ -166,6 +166,7 @@ $("#btn-startup").addEventListener("click", () => void showStartupItems());
 $("#btn-posture").addEventListener("click", () => void showSecurityPosture());
 $("#btn-uptime").addEventListener("click", () => void showSystemUptime());
 $("#btn-hosts").addEventListener("click", () => void showHostsAudit());
+$("#btn-arp").addEventListener("click", () => void showArpWatch());
 $("#btn-export-diag").addEventListener("click", () => void exportDiagReport());
 
 // Monitor
