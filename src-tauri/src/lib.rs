@@ -15,6 +15,7 @@ mod startup;
 mod storage;
 mod uptime;
 mod wifi;
+mod wol;
 
 use admin::{check_updates, download_latest_release, get_app_version, is_admin, relaunch_as_admin};
 // generate_handler referencia estos símbolos a través del macro __cmd__*
@@ -34,6 +35,7 @@ use startup::startup_items;
 use uptime::system_uptime;
 use hosts::hosts_audit;
 use arpwatch::arp_watch;
+use wol::wol_send;
 use router_admin::{detect_fritz, fritz_get_wifi, fritz_set_ssid, fritz_set_channel, fritz_set_password, open_router_panel};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -60,6 +62,7 @@ pub fn run() {
             system_uptime,
             hosts_audit,
             arp_watch,
+            wol_send,
             download_latest_release,
             ping_host,
             trace_route,
