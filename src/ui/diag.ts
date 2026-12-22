@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { debounce } from "../utils/async";
 import { isLocalHost } from "../utils/net";
 import { t, tf } from "../i18n";
-import type { ArpCheck, BatteryHealth, DiskHealth, HostsEntry, NetworkInfo, PingResult, PostureCheck, StartupItem, SystemUptime, WifiInfo, WifiPassword } from "../types";
+import type { ArpCheck, BatteryHealth, DiskHealth, HostsEntry, NetworkInfo, PingResult, PostureCheck, StartupItem, SystemUptime, WifiInfo, WifiPassword, WolResult } from "../types";
 import { $, getCached, setCache, deduped, ui } from "./dom";
 import { appendLog } from "./console";
 import { showToast } from "./toasts";
@@ -519,6 +519,32 @@ function renderArpWatch(box: HTMLDivElement, checks: ArpCheck[]): void {
     report += `${arpIdLabel(c.id)}: ${postureStatusLabel(c.status)}${detail}\n`;
   }
   diagAdd("ARP", report);
+}
+
+export async function sendWol(): Promise<void> {
+  const input = $("#in-wol-mac") as HTMLInputElement;
+  const box = $("#wol-out") as HTMLDivElement;
+  const mac = input.value.trim();
+  if (!mac) {
+    showToast("error", t("wol.mac_empty"));
+    return;
+  }
+  box.innerHTML = "";
+  box.append(spinnerEl());
+  showProgress();
+  try {
+    const r = await invoke<WolResult>("wol_send", { macAddress: mac });
+    box.append(cardRow(t("wol.sent_to"), `${r.mac} · ${r.target}`));
+    appendLog("success", tf("wol.sent", { mac: r.mac }));
+    showToast("success", tf("wol.sent", { mac: r.mac }));
+  } catch (e) {
+    box.innerHTML = "";
+    box.append(cardRow(t("row.error"), String(e)));
+    appendLog("error", String(e));
+    showToast("error", String(e));
+  } finally {
+    hideProgress();
+  }
 }
 
 export async function showWifiPassword(): Promise<void> {

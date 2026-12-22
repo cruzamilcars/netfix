@@ -5,6 +5,8 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 ## [Unreleased]
 
 ### Añadido
+- **Wake-on-LAN** — nueva tarjeta en Diagnóstico: envía el magic packet UDP (102 bytes, puerto 9) a la MAC indicada para encender un equipo dormido de la red. La MAC se valida estricta (6 octetos hex en formatos `:`/`-`/`.`/plano; broadcast y multicast rechazados) antes de construir nada.
+  - 107 tests Rust (5 nuevos: formatos usuales, rechazo de basura/IPs, broadcast/multicast, estructura canónica del paquete, formato normalizado).
 - **ARP (capa 2): detección de spoofing** — nueva tarjeta en Diagnóstico (solo lectura):
   - Huellas del envenenamiento ARP en la propia tabla: misma IP con dos MACs, una MAC anunciando ≥5 IPs (proxy-ARP de herramienta de interceptación), y MAC del gateway ausente o de multicast/broadcast.
   - Windows (`arp -a` multi-interfaz + gateway de ipconfig) y macOS/Linux (`arp -a` BSD sin check de gateway inventado). Broadcast/multicast se excluyen como candidatos.
