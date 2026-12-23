@@ -1991,7 +1991,7 @@ dependencies = [
 
 [[package]]
 name = "netfix"
-version = "0.12.2"
+version = "0.12.4"
 dependencies = [
  "ferrisetw",
  "md5",
