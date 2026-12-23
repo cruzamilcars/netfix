@@ -33,7 +33,7 @@ use shield::{scan_devices, dns_profiles, apply_dns_profile, current_dns_servers,
 use storage::disk_health;
 use battery::battery_health;
 use posture::security_posture;
-use startup::startup_items;
+use startup::{startup_disable, startup_items};
 use uptime::system_uptime;
 use hosts::hosts_audit;
 use arpwatch::arp_watch;
@@ -61,6 +61,7 @@ pub fn run() {
             disk_health,
             battery_health,
             startup_items,
+            startup_disable,
             current_dns_servers,
             security_posture,
             system_uptime,

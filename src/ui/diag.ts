@@ -299,7 +299,44 @@ function renderStartupItems(box: HTMLDivElement, items: StartupItem[]): void {
   let report = "";
   for (const item of items) {
     const detail = item.detail ? ` · ${item.detail}` : "";
-    box.append(cardRow(item.name, `${startupSourceLabel(item.source)}${detail}`));
+    const row = cardRow(item.name, `${startupSourceLabel(item.source)}${detail}`);
+    // Deshabilitar en dos pasos: primer clic arma ("¿Seguro?"), segundo ejecuta.
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "ml-2 shrink-0 rounded border border-white/10 px-2 py-0.5 text-[11px] text-slate-300 hover:border-red-400/60 hover:text-red-300";
+    btn.textContent = t("startup.disable");
+    btn.addEventListener("click", () => {
+      if (!btn.dataset.armed) {
+        btn.dataset.armed = "1";
+        btn.textContent = t("startup.disable_confirm");
+        btn.classList.add("border-red-400/60", "text-red-300");
+        window.setTimeout(() => {
+          delete btn.dataset.armed;
+          btn.textContent = t("startup.disable");
+          btn.classList.remove("border-red-400/60", "text-red-300");
+        }, 4000);
+        return;
+      }
+      void (async () => {
+        btn.disabled = true;
+        try {
+          await invoke("startup_disable", { name: item.name, source: item.source });
+          appendLog("success", tf("startup.disabled", { name: item.name }));
+          showToast("success", tf("startup.disabled", { name: item.name }));
+          const remaining = items.filter((i) => i.name !== item.name || i.source !== item.source);
+          setCache("startup", remaining);
+          renderStartupItems(box, remaining);
+        } catch (e) {
+          appendLog("error", String(e));
+          showToast("error", String(e));
+          btn.disabled = false;
+          delete btn.dataset.armed;
+          btn.textContent = t("startup.disable");
+        }
+      })();
+    });
+    row.append(btn);
+    box.append(row);
     report += `${item.name} [${startupSourceLabel(item.source)}]${item.detail ? `: ${item.detail}` : ""}\n`;
   }
   diagAdd("Arranque", report);

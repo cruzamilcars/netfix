@@ -390,7 +390,7 @@ pub(crate) fn run_capture_silent(parts: &[&str], out_file: &Path) -> Result<i32,
 
 /// Windows: escribe un .cmd temporal y lo lanza elevado vía UAC
 /// (Start-Process -Verb RunAs) mediante PowerShell con -File.
-fn run_windows_elevated(
+pub(crate) fn run_windows_elevated(
     app: &AppHandle,
     parts: &[String],
     out_file: &Path,
