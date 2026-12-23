@@ -17,8 +17,12 @@
 
 use serde::Serialize;
 
+use tauri::AppHandle;
+
 use crate::i18n::tr;
-use crate::net_ops::{read_output_file, run_capture_silent, temp_path, RunningOs};
+use crate::net_ops::{
+    log, read_output_file, run_capture_silent, run_windows_elevated, temp_path, RunningOs,
+};
 
 #[derive(Serialize)]
 pub struct StartupItem {
@@ -102,9 +106,19 @@ pub fn parse_reg_query(content: &str, source: &str) -> Vec<StartupItem> {
     out
 }
 
-fn macos_startup() -> Result<Vec<StartupItem>, String> {
-    let mut items = Vec::new();
-    for (dir, source) in [
+/// Nombre de entrada valido para operar (sin separadores ni comillas:
+/// viaja como argumento de `reg delete /v` o como stem de plist).
+pub fn valid_startup_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 128
+        && !name.starts_with('.')
+        && name
+            .chars()
+            .all(|c| !c.is_control() && c != '"' && c != '\\' && c != '/' && c != ':')
+}
+
+fn launch_dirs() -> Vec<(String, &'static str)> {
+    vec![
         (
             format!(
                 "{}/Library/LaunchAgents",
@@ -114,7 +128,146 @@ fn macos_startup() -> Result<Vec<StartupItem>, String> {
         ),
         ("/Library/LaunchAgents".to_string(), "launch_agent_system"),
         ("/Library/LaunchDaemons".to_string(), "launch_daemon"),
-    ] {
+    ]
+}
+
+/// Ruta del plist para `name` dentro de `dir`, verificando que el padre
+/// canonico sea exactamente `dir` (anti traversal por construcción).
+pub fn plist_path_in(dir: &str, name: &str) -> Option<std::path::PathBuf> {
+    if !valid_startup_name(name) {
+        return None;
+    }
+    let path = std::path::Path::new(dir).join(format!("{name}.plist"));
+    let canon_dir = std::fs::canonicalize(dir).ok()?;
+    let parent = path.parent()?;
+    if parent != std::path::Path::new(dir) && parent.canonicalize().ok().as_deref() != Some(&canon_dir) {
+        return None;
+    }
+    Some(path)
+}
+
+/// Deshabilita una entrada de arranque YA listada (el nombre viene de la
+/// propia auditoría; aun asi se revalida). Windows: borra el valor Run
+/// (HKCU directo; HKLM via UAC elevado). macOS: mueve el plist a la
+/// carpeta de backup de la app (reversible renombrando de vuelta).
+#[tauri::command]
+pub fn startup_disable(app: AppHandle, name: String, source: String) -> Result<String, String> {
+    if !valid_startup_name(&name) {
+        return Err(tr(
+            "Nombre de programa invalido.",
+            "Invalid program name.",
+        )
+        .to_string());
+    }
+    match RunningOs::detect() {
+        RunningOs::Windows => windows_disable(&app, &name, &source),
+        RunningOs::Macos => macos_disable(&name, &source),
+        _ => Err(tr(
+            "Deshabilitar arranque no disponible en este sistema.",
+            "Disabling startup is not available on this OS.",
+        )
+        .to_string()),
+    }
+}
+
+fn windows_disable(app: &AppHandle, name: &str, source: &str) -> Result<String, String> {
+    let run_key = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+    let (hive, elevated) = match source {
+        "hkcu_run" => (run_key, false),
+        "hklm_run" => (
+            "HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\Run",
+            true,
+        ),
+        _ => {
+            return Err(tr(
+                "Origen no soportado para deshabilitar en Windows.",
+                "Source not supported for disabling on Windows.",
+            )
+            .to_string())
+        }
+    };
+    let out = temp_path("netfix_startup_del", "log");
+    let parts: Vec<String> = vec![
+        "reg".into(),
+        "delete".into(),
+        hive.to_string(),
+        "/v".into(),
+        name.to_string(),
+        "/f".into(),
+    ];
+    let code = if elevated {
+        run_windows_elevated(app, &parts, &out)
+    } else {
+        run_capture_silent(
+            &parts.iter().map(|s| s.as_str()).collect::<Vec<_>>(),
+            &out,
+        )
+    };
+    let _ = read_output_file(&out);
+    match code {
+        Ok(0) => {
+            log(
+                app,
+                "success",
+                format!("{}: {name}", tr("Arranque deshabilitado", "Startup disabled")),
+            );
+            Ok(name.to_string())
+        }
+        _ => Err(tr(
+            "No se pudo deshabilitar (¿permiso denegado?).",
+            "Could not disable (permission denied?).",
+        )
+        .to_string()),
+    }
+}
+
+fn macos_disable(name: &str, source: &str) -> Result<String, String> {
+    let dir = launch_dirs()
+        .into_iter()
+        .find(|(_, s)| *s == source)
+        .map(|(d, _)| d)
+        .ok_or_else(|| {
+            tr(
+                "Origen no soportado para deshabilitar en macOS.",
+                "Source not supported for disabling on macOS.",
+            )
+            .to_string()
+        })?;
+    let path = plist_path_in(&dir, name).ok_or_else(|| {
+        tr(
+            "Ruta de plist invalida.",
+            "Invalid plist path.",
+        )
+        .to_string()
+    })?;
+    if !path.exists() {
+        return Err(tr(
+            "El plist ya no existe (¿deshabilitado antes?).",
+            "The plist no longer exists (already disabled?).",
+        )
+        .to_string());
+    }
+    let home = std::env::var("HOME").unwrap_or_default();
+    let backup_dir = format!("{home}/Library/Application Support/NetFix/startup-backup");
+    std::fs::create_dir_all(&backup_dir).map_err(|e| e.to_string())?;
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let dest = format!("{backup_dir}/{name}.plist.disabled-{stamp}");
+    std::fs::rename(&path, &dest).map_err(|e| {
+        tr(
+            &format!("No se pudo mover el plist a backup: {e}"),
+            &format!("Could not move the plist to backup: {e}"),
+        )
+        .to_string()
+    })?;
+    Ok(name.to_string())
+}
+
+fn macos_startup() -> Result<Vec<StartupItem>, String> {
+    let mut items = Vec::new();
+    for (dir, source) in launch_dirs() {
         let entries = match std::fs::read_dir(&dir) {
             Ok(entries) => entries,
             Err(_) => continue, // Directorio ausente: normal en el home.
@@ -146,6 +299,42 @@ fn macos_startup() -> Result<Vec<StartupItem>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn valid_startup_name_acepta_reales() {
+        for ok in ["OneDrive", "Docker Desktop", "electron.app.Notion", "Microsoft Teams"] {
+            assert!(valid_startup_name(ok), "rechazo legitimo: {ok}");
+        }
+    }
+
+    #[test]
+    fn valid_startup_name_rechaza_traversal_e_inyeccion() {
+        for bad in [
+            "",
+            "../evil",
+            "..\\evil",
+            "a/b",
+            "a\\b",
+            "\"quoted\"",
+            "bad:name",
+            ".hidden",
+            "con\nsalto",
+        ] {
+            assert!(!valid_startup_name(bad), "paso: {bad:?}");
+        }
+        assert!(!valid_startup_name(&"x".repeat(129)));
+    }
+
+    #[test]
+    fn plist_path_in_rechaza_traversal() {
+        // Con dir real temporal: el nombre con ../ nunca produce ruta fuera.
+        let dir = std::env::temp_dir().join("netfix_plist_test");
+        std::fs::create_dir_all(&dir).unwrap();
+        let d = dir.to_string_lossy().to_string();
+        assert!(plist_path_in(&d, "com.example.agent").is_some());
+        assert!(plist_path_in(&d, "../evil").is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn parse_reg_query_extracts_name_value() {

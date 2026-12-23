@@ -5,6 +5,11 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 ## [Unreleased]
 
 ### Añadido
+- **Deshabilitar arranque** — botón por fila en la tarjeta de arranque (dos pasos: armar → confirmar):
+  - Windows: borra el valor Run (`reg delete /f`); HKCU directo, HKLM vía elevación UAC existente (nunca silencioso).
+  - macOS: mueve el plist a `~/Library/Application Support/NetFix/startup-backup/` (reversible renombrando de vuelta), con guard anti-traversal (padre canónico == directorio permitido) y validación estricta del nombre (sin separadores/comillas/control).
+  - La lista se refresca al instante tras deshabilitar.
+  - 116 tests Rust (3 nuevos: nombres reales aceptados, traversal/inyección rechazados, ruta de plist confinada).
 - **Redes guardadas** — nueva tarjeta en Diagnóstico (solo lectura): perfiles Wi-Fi del equipo con su autenticación y nivel de seguridad (mismo criterio que la tarjeta Wi-Fi), incluidos los heredados abiertos/WEP que Windows sigue intentando en automático. Windows vía `netsh wlan show profiles` + `show profile` sin `key=clear` (la contraseña nunca se lee); macOS vía `networksetup -listpreferredwirelessnetworks`; Linux vía `nmcli`. Parsers ES/EN con salidas reales capturadas.
   - 113 tests Rust (4 nuevos: nombres ES reales con dedup, EN con sección de grupo fuera, autenticación ES/EN, lista networksetup).
 - **Spooler de impresión** — nueva tarjeta en Diagnóstico (solo lectura): estado del servicio de cola de impresión — si no imprimes nunca, corriendo es superficie de ataque sin beneficio (familia PrintNightmare). Windows vía `sc query` con código numérico locale-independiente (4=RUNNING), macOS vía `launchctl list org.cups.cupsd`, Linux vía `systemctl is-active cups`. Estados desconocidos se reportan como tales, nunca inventados.
