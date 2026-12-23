@@ -33,7 +33,7 @@ use qos::{apply_priority, clear_priority};
 use shield::{scan_devices, dns_profiles, apply_dns_profile, current_dns_servers, router_status, upnp_list_port_mappings, upnp_delete_port_mapping};
 use storage::disk_health;
 use battery::battery_health;
-use posture::security_posture;
+use posture::{posture_fix, security_posture};
 use startup::{startup_disable, startup_items};
 use uptime::system_uptime;
 use hosts::hosts_audit;
@@ -66,6 +66,7 @@ pub fn run() {
             startup_disable,
             current_dns_servers,
             security_posture,
+            posture_fix,
             system_uptime,
             hosts_audit,
             arp_watch,

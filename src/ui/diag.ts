@@ -399,7 +399,48 @@ function renderSecurityPosture(box: HTMLDivElement, checks: PostureCheck[]): voi
   }
   let report = "";
   for (const c of checks) {
-    box.append(cardRow(postureIdLabel(c.id), postureStatusLabel(c.status)));
+    const row = cardRow(postureIdLabel(c.id), postureStatusLabel(c.status));
+    if (c.status === "risk") {
+      // Corregir en dos pasos (igual que Deshabilitar en Arranque): puede
+      // disparar UAC en Windows; el backend valida la whitelist de ids.
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "ml-2 shrink-0 rounded border border-white/10 px-2 py-0.5 text-[11px] text-slate-300 hover:border-red-400/60 hover:text-red-300";
+      btn.textContent = t("posture.fix");
+      btn.addEventListener("click", () => {
+        if (!btn.dataset.armed) {
+          btn.dataset.armed = "1";
+          btn.textContent = t("posture.fix_confirm");
+          btn.classList.add("border-red-400/60", "text-red-300");
+          window.setTimeout(() => {
+            delete btn.dataset.armed;
+            btn.textContent = t("posture.fix");
+            btn.classList.remove("border-red-400/60", "text-red-300");
+          }, 4000);
+          return;
+        }
+        void (async () => {
+          btn.disabled = true;
+          try {
+            await invoke("posture_fix", { checkId: c.id });
+            appendLog("success", tf("posture.fixed", { name: postureIdLabel(c.id) }));
+            showToast("success", tf("posture.fixed", { name: postureIdLabel(c.id) }));
+            // Recarga fresca (sin cache): el estado acaba de cambiar.
+            const fresh = await invoke<PostureCheck[]>("security_posture");
+            setCache("posture", fresh);
+            renderSecurityPosture(box, fresh);
+          } catch (e) {
+            appendLog("error", String(e));
+            showToast("error", String(e));
+            btn.disabled = false;
+            delete btn.dataset.armed;
+            btn.textContent = t("posture.fix");
+          }
+        })();
+      });
+      row.append(btn);
+    }
+    box.append(row);
     report += `${postureIdLabel(c.id)}: ${postureStatusLabel(c.status)}\n`;
   }
   diagAdd("Postura de seguridad", report);

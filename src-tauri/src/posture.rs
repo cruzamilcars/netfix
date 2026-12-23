@@ -22,8 +22,12 @@
 
 use serde::Serialize;
 
+use tauri::AppHandle;
+
 use crate::i18n::tr;
-use crate::net_ops::{read_output_file, run_capture_silent, temp_path, RunningOs};
+use crate::net_ops::{
+    log, read_output_file, run_capture_silent, run_windows_elevated, temp_path, RunningOs,
+};
 
 #[derive(Serialize)]
 pub struct PostureCheck {
@@ -233,9 +237,95 @@ fn macos_posture() -> Result<Vec<PostureCheck>, String> {
     Ok(out)
 }
 
+/// Script PowerShell que corrige UN check en riesgo (Windows). Whitelist
+/// cerrada: cualquier id fuera de la tabla -> None (nunca ejecutar texto
+/// construido desde la UI).
+pub fn posture_fix_script(id: &str) -> Option<&'static str> {
+    Some(match id {
+        "firewall_domain" => "Set-NetFirewallProfile -Profile Domain -Enabled True",
+        "firewall_private" => "Set-NetFirewallProfile -Profile Private -Enabled True",
+        "firewall_public" => "Set-NetFirewallProfile -Profile Public -Enabled True",
+        "defender_realtime" => "Set-MpPreference -DisableRealtimeMonitoring $false",
+        "uac" => "Set-ItemProperty -Path 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System' -Name EnableLUA -Value 1",
+        "rdp" => "Set-ItemProperty -Path 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Terminal Server' -Name fDenyTSConnections -Value 1",
+        "smb1" => "Disable-SmbServerProtocol -EnableSMB1Protocol $false",
+        _ => return None,
+    })
+}
+
+/// Aplica la correccion de UN check en riesgo (Windows, via elevacion UAC
+/// existente). macOS/Linux: no soportado (fallo honesto, sin mitad de
+/// camino). El usuario confirma en la UI en dos pasos antes de llamar.
+#[tauri::command]
+pub fn posture_fix(app: AppHandle, check_id: String) -> Result<String, String> {
+    let Some(cmdlet) = posture_fix_script(&check_id) else {
+        return Err(tr(
+            "Comprobacion no corregible.",
+            "Check is not fixable.",
+        )
+        .to_string());
+    };
+    if RunningOs::detect() != RunningOs::Windows {
+        return Err(tr(
+            "Correcciones de postura solo disponibles en Windows.",
+            "Posture fixes are only available on Windows.",
+        )
+        .to_string());
+    }
+    let ps = temp_path("netfix_posture_fix", "ps1");
+    let script = format!("$ErrorActionPreference = 'Stop'\n{cmdlet}\nWrite-Output 'ok'\n");
+    let mut bytes: Vec<u8> = vec![0xFF, 0xFE];
+    for unit in script.encode_utf16() {
+        bytes.extend_from_slice(&unit.to_le_bytes());
+    }
+    std::fs::write(&ps, bytes).map_err(|e| e.to_string())?;
+    let out = temp_path("netfix_posture_fix", "log");
+    let parts: Vec<String> = vec![
+        "powershell".into(),
+        "-NoProfile".into(),
+        "-NonInteractive".into(),
+        "-ExecutionPolicy".into(),
+        "Bypass".into(),
+        "-File".into(),
+        ps.to_string_lossy().to_string(),
+    ];
+    let code = run_windows_elevated(&app, &parts, &out);
+    let _ = std::fs::remove_file(&ps);
+    match code {
+        Ok(0) => {
+            log(
+                &app,
+                "success",
+                format!("{}: {check_id}", tr("Postura corregida", "Posture fixed")),
+            );
+            Ok(check_id)
+        }
+        _ => Err(tr(
+            "No se pudo aplicar la correccion (¿permiso denegado o Tamper Protection activa?).",
+            "Could not apply the fix (permission denied or Tamper Protection on?).",
+        )
+        .to_string()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn posture_fix_script_whitelist() {
+        // Cada check en riesgo de Windows tiene script; ids ajenos no.
+        for id in ["firewall_domain", "firewall_private", "firewall_public", "defender_realtime", "uac", "rdp", "smb1"] {
+            assert!(posture_fix_script(id).is_some(), "sin fix: {id}");
+        }
+        assert!(posture_fix_script("firewall_macos").is_none());
+        assert!(posture_fix_script("sip").is_none());
+        assert!(posture_fix_script("rm -rf /").is_none());
+        assert!(posture_fix_script("").is_none());
+        // Los scripts son comandos fijos conocidos, sin interpolacion.
+        assert!(posture_fix_script("smb1").unwrap().contains("Disable-SmbServerProtocol"));
+        assert!(posture_fix_script("rdp").unwrap().contains("fDenyTSConnections"));
+    }
 
     #[test]
     fn parse_posture_array_full() {

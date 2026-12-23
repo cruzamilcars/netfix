@@ -5,6 +5,10 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 ## [Unreleased]
 
 ### Añadido
+- **Correcciones de postura con confirmación** — los checks en riesgo de la tarjeta de postura ahora tienen botón Corregir en dos pasos (armar → confirmar):
+  - Windows vía elevación existente (UAC, nunca silencioso): activa el firewall por perfil, reactiva Defender en tiempo real, re-activa UAC, apaga RDP (fDenyTSConnections) y desactiva SMBv1. Whitelist cerrada de scripts fijos por check — nada construido desde la entrada del usuario llega a ejecutarse.
+  - macOS/Linux: correcciones no soportadas (error honesto, la auditoría sigue disponible).
+  - Tras corregir, la tarjeta se recarga fresca sin caché.
 - **Velocidad de descarga** — botón en Diagnóstico que mide throughput real (curl `speed_download`, timeout 30 s) contra el endpoint de Cloudflare (10 MB, sin clave); URL propia opcional validada http(s) sin metacaracteres. Sin caché: cada clic mide de nuevo, porque una medición cacheada miente sobre la red actual.
   - 119 tests Rust (3 nuevos: parseo de velocidad y basura, conversión a Mbps, reglas de URL). Evidencia real: curl en esta máquina devolvió 15403383 B/s (~123 Mbps).
 - **Deshabilitar arranque** — botón por fila en la tarjeta de arranque (dos pasos: armar → confirmar):
