@@ -13,6 +13,7 @@ mod router_admin;
 mod savedwifi;
 mod shield;
 mod spooler;
+mod speedtest;
 mod startup;
 mod storage;
 mod uptime;
@@ -40,6 +41,7 @@ use arpwatch::arp_watch;
 use wol::wol_send;
 use spooler::spooler_status;
 use savedwifi::saved_wifi_networks;
+use speedtest::speed_test;
 use router_admin::{detect_fritz, fritz_get_wifi, fritz_set_ssid, fritz_set_channel, fritz_set_password, open_router_panel};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -70,6 +72,7 @@ pub fn run() {
             wol_send,
             spooler_status,
             saved_wifi_networks,
+            speed_test,
             download_latest_release,
             ping_host,
             trace_route,

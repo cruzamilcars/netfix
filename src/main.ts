@@ -18,7 +18,7 @@ import { TAB_ORDER, switchTab } from "./ui/tabs";
 import { askConfirm, closeModal, closeShortcuts } from "./ui/modal";
 import { run } from "./ui/actions";
 import {
-  doPing, doTrace, doNslookup, exportDiagReport, sendWol, showArpWatch, showBatteryHealth, showDiskHealth, showHostsAudit, showNetInfo, showSavedWifiNetworks, showSecurityPosture, showSpoolerStatus, showStartupItems, showSystemUptime, showWifiInfo, showWifiPassword,
+  doPing, doTrace, doNslookup, exportDiagReport, runSpeedTest, sendWol, showArpWatch, showBatteryHealth, showDiskHealth, showHostsAudit, showNetInfo, showSavedWifiNetworks, showSecurityPosture, showSpoolerStatus, showStartupItems, showSystemUptime, showWifiInfo, showWifiPassword,
 } from "./ui/diag";
 import { renderMonitor, startMonitor, stopMonitor } from "./ui/monitor";
 import { flushDnsCache, loadBrowsers, renderHistoryList, exportHistoryCsv, showDnsCache } from "./ui/history";
@@ -170,6 +170,7 @@ $("#btn-arp").addEventListener("click", () => void showArpWatch());
 $("#btn-wol").addEventListener("click", () => void sendWol());
 $("#btn-spooler").addEventListener("click", () => void showSpoolerStatus());
 $("#btn-savedwifi").addEventListener("click", () => void showSavedWifiNetworks());
+$("#btn-speed").addEventListener("click", () => void runSpeedTest());
 $("#btn-export-diag").addEventListener("click", () => void exportDiagReport());
 
 // Monitor
