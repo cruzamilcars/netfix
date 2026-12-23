@@ -5,6 +5,7 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 ## [Unreleased]
 
 ### Añadido
+- **Monitor de ping con umbrales** — control dentro de la tarjeta Ping: N muestras (5/8/10, cada 1 s) reutilizando el ping existente, con pérdida %, latencia media/mín/máx y veredicto: OK / Degradada (pérdida >0% o ≥80 ms) / En riesgo (pérdida ≥20% o ≥150 ms) / Sin respuesta. Estadísticas puras testeadas por umbral exacto.
 - **Correcciones de postura con confirmación** — los checks en riesgo de la tarjeta de postura ahora tienen botón Corregir en dos pasos (armar → confirmar):
   - Windows vía elevación existente (UAC, nunca silencioso): activa el firewall por perfil, reactiva Defender en tiempo real, re-activa UAC, apaga RDP (fDenyTSConnections) y desactiva SMBv1. Whitelist cerrada de scripts fijos por check — nada construido desde la entrada del usuario llega a ejecutarse.
   - macOS/Linux: correcciones no soportadas (error honesto, la auditoría sigue disponible).

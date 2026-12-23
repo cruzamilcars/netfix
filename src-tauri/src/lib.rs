@@ -23,7 +23,7 @@ mod wol;
 use admin::{check_updates, download_latest_release, get_app_version, is_admin, relaunch_as_admin};
 // generate_handler referencia estos símbolos a través del macro __cmd__*
 #[allow(unused_imports)]
-use diag::{dns_lookup, get_network_info, ping_host, trace_route};
+use diag::{dns_lookup, get_network_info, ping_host, ping_monitor, trace_route};
 use history::{browser_history, delete_browser_history, get_browsers, get_dns_cache};
 use i18n::set_lang;
 use monitor::{kill_app, start_monitor, stop_monitor, MonitorState};
@@ -76,6 +76,7 @@ pub fn run() {
             speed_test,
             download_latest_release,
             ping_host,
+            ping_monitor,
             trace_route,
             dns_lookup,
             start_monitor,
