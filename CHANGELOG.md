@@ -2,6 +2,24 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
+## [0.12.4] - 2026-12-23
+
+Todo el trabajo de Diagnóstico/Seguridad posterior a 0.12.3, en una sola
+actualización. Detalle por pieza en las secciones Unreleased siguientes
+(se conservan como crónica).
+
+### Seguridad (solo lectura salvo correcciones confirmadas)
+- Postura de seguridad con correcciones en dos pasos vía UAC (#25).
+- Anti-hijack del archivo hosts (#18), detección de ARP spoofing (#19),
+  estado del spooler de impresión (#21).
+
+### Diagnóstico
+- Uptime y reinicio pendiente (#17), redes Wi-Fi guardadas con su
+  seguridad (#22), monitor de ping con umbrales (#26), test de velocidad
+  de descarga (#24), Wake-on-LAN (#20).
+- Deshabilitar programas de arranque con confirmación (#23; HKLM con UAC,
+  macOS mueve el plist a backup reversible).
+
 ## [Unreleased]
 
 ### Añadido
