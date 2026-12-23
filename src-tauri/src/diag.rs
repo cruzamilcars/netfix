@@ -36,6 +36,50 @@ pub struct PingResult {
     pub avg_ms: Option<f64>,
 }
 
+#[derive(Serialize)]
+pub struct PingMonitorResult {
+    pub host: String,
+    /// Muestras intentadas (3-10).
+    pub samples: u32,
+    /// Muestras con respuesta.
+    pub ok_samples: u32,
+    /// % de muestras sin respuesta (0-100, 1 decimal).
+    pub loss_pct: f64,
+    pub avg_ms: Option<f64>,
+    pub min_ms: Option<f64>,
+    pub max_ms: Option<f64>,
+    /// "ok" | "degraded" | "risk" | "unknown" (todas fallaron).
+    pub status: String,
+}
+
+/// Estadisticas puras de un monitor: entrada = avg_ms por muestra
+/// (None = la muestra fallo). Umbrales: perdida >=20% o latencia media
+/// >=150 ms -> risk; cualquier perdida o >=80 ms -> degraded.
+pub fn ping_stats(samples: &[Option<f64>]) -> (u32, f64, Option<f64>, Option<f64>, Option<f64>, &'static str) {
+    let total = samples.len() as u32;
+    let ok: Vec<f64> = samples.iter().filter_map(|s| *s).collect();
+    let ok_count = ok.len() as u32;
+    let loss_pct = if total == 0 {
+        100.0
+    } else {
+        ((total - ok_count) as f64 * 1000.0 / total as f64).round() / 10.0
+    };
+    if ok.is_empty() {
+        return (0, loss_pct, None, None, None, "unknown");
+    }
+    let avg = (ok.iter().sum::<f64>() / ok.len() as f64 * 10.0).round() / 10.0;
+    let min = ok.iter().cloned().fold(f64::INFINITY, f64::min);
+    let max = ok.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+    let status = if loss_pct >= 20.0 || avg >= 150.0 {
+        "risk"
+    } else if loss_pct > 0.0 || avg >= 80.0 {
+        "degraded"
+    } else {
+        "ok"
+    };
+    (ok_count, loss_pct, Some(avg), Some(min), Some(max), status)
+}
+
 #[derive(Clone, Serialize)]
 struct LogEvent {
     level: String,
@@ -470,6 +514,36 @@ fn parse_ping(output: &str) -> (Option<u32>, Option<f64>) {
     )
 }
 
+/// Monitor continuo corto: N muestras de ping (3-10, default 5) con 1 s
+/// entre ellas y veredicto por umbrales (perdida/latencia). Reusa
+/// ping_host por muestra; cada muestra fallida cuenta como perdida.
+#[tauri::command]
+pub fn ping_monitor(app: AppHandle, host: String, samples: Option<u32>) -> Result<PingMonitorResult, String> {
+    let host = validate_host(&host)?;
+    let n = samples.unwrap_or(5).clamp(3, 10);
+    let mut results: Vec<Option<f64>> = Vec::with_capacity(n as usize);
+    for i in 0..n {
+        if i > 0 {
+            thread::sleep(std::time::Duration::from_secs(1));
+        }
+        let sample = ping_host(app.clone(), host.clone())
+            .ok()
+            .and_then(|r| r.avg_ms);
+        results.push(sample);
+    }
+    let (ok_samples, loss_pct, avg_ms, min_ms, max_ms, status) = ping_stats(&results);
+    Ok(PingMonitorResult {
+        host,
+        samples: n,
+        ok_samples,
+        loss_pct,
+        avg_ms,
+        min_ms,
+        max_ms,
+        status: status.to_string(),
+    })
+}
+
 #[tauri::command]
 pub fn ping_host(app: AppHandle, host: String) -> Result<PingResult, String> {
     let host = validate_host(&host)?;
@@ -702,6 +776,37 @@ Reply from 142.250.78.14: bytes=32 time=20ms TTL=118";
         let (received, avg) = parse_ping(out);
         assert_eq!(received, Some(2));
         assert!((avg.unwrap() - 11.5).abs() < 0.01);
+    }
+
+    #[test]
+    fn ping_stats_umbrales() {
+        // Todo ok y rapido.
+        let (ok, loss, avg, min, max, status) =
+            ping_stats(&[Some(10.0), Some(20.0), Some(15.0)]);
+        assert_eq!((ok, loss, status), (3, 0.0, "ok"));
+        assert_eq!(avg, Some(15.0));
+        assert_eq!(min, Some(10.0));
+        assert_eq!(max, Some(20.0));
+
+        // Perdida parcial -> degraded; perdida >=20% -> risk.
+        let (_, loss2, _, _, _, status2) = ping_stats(&[Some(10.0), None, Some(10.0), Some(10.0), Some(10.0)]);
+        assert_eq!(loss2, 20.0);
+        assert_eq!(status2, "risk");
+        let (_, _, _, _, _, status3) =
+            ping_stats(&[Some(10.0), None, Some(10.0), Some(10.0), Some(10.0), Some(10.0)]);
+        assert_eq!(status3, "degraded");
+
+        // Latencia alta sin perdida -> degraded; muy alta -> risk.
+        let (_, _, avg4, _, _, status4) = ping_stats(&[Some(200.0), Some(200.0)]);
+        assert_eq!(avg4, Some(200.0));
+        assert_eq!(status4, "risk");
+        let (_, _, _, _, _, status5) = ping_stats(&[Some(90.0)]);
+        assert_eq!(status5, "degraded");
+
+        // Todo fallo -> unknown, sin medias inventadas.
+        let (ok6, loss6, avg6, _, _, status6) = ping_stats(&[None, None]);
+        assert_eq!((ok6, avg6, status6), (0, None, "unknown"));
+        assert_eq!(loss6, 100.0);
     }
 
     #[test]

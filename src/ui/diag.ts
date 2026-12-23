@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { debounce } from "../utils/async";
 import { isLocalHost } from "../utils/net";
 import { t, tf } from "../i18n";
-import type { ArpCheck, BatteryHealth, DiskHealth, HostsEntry, NetworkInfo, PingResult, PostureCheck, SavedNetwork, SpeedResult, SpoolerStatus, StartupItem, SystemUptime, WifiInfo, WifiPassword, WolResult } from "../types";
+import type { ArpCheck, BatteryHealth, DiskHealth, HostsEntry, NetworkInfo, PingMonitorResult, PingResult, PostureCheck, SavedNetwork, SpeedResult, SpoolerStatus, StartupItem, SystemUptime, WifiInfo, WifiPassword, WolResult } from "../types";
 import { $, getCached, setCache, deduped, ui } from "./dom";
 import { appendLog } from "./console";
 import { showToast } from "./toasts";
@@ -805,6 +805,46 @@ export async function showWifiPassword(): Promise<void> {
     setBtnBusy(btn, false);
   }
 }
+
+export const doPingMonitor = debounce(async function doPingMonitorInner(): Promise<void> {
+  const btn = $("#btn-ping-monitor") as HTMLButtonElement;
+  const box = $("#ping-monitor-out") as HTMLDivElement;
+  const host = hostValue("#in-ping-host");
+  const samplesSel = $("#in-ping-samples") as HTMLSelectElement;
+  const samples = Number.parseInt(samplesSel.value || "5", 10) || 5;
+  setBtnBusy(btn, true);
+  box.innerHTML = "";
+  box.append(spinnerEl());
+  showProgress();
+  try {
+    const r = await invoke<PingMonitorResult>("ping_monitor", { host, samples });
+    box.innerHTML = "";
+    const verdict =
+      r.status === "risk"
+        ? t("pingmon.verdict_risk")
+        : r.status === "degraded"
+          ? t("pingmon.verdict_degraded")
+          : r.status === "unknown"
+            ? t("pingmon.verdict_unknown")
+            : t("pingmon.verdict_ok");
+    box.append(cardRow(t("pingmon.verdict"), verdict));
+    box.append(cardRow(t("pingmon.loss"), `${r.loss_pct}% (${r.samples - r.ok_samples}/${r.samples})`));
+    if (r.avg_ms != null) {
+      box.append(cardRow(t("pingmon.avg"), `${r.avg_ms} ms`));
+      box.append(cardRow(t("pingmon.range"), `${r.min_ms} – ${r.max_ms} ms`));
+    }
+    appendLog("info", tf("pingmon.done", { host: r.host, verdict }));
+    diagAdd("Ping monitor", `${r.host}: ${verdict} loss=${r.loss_pct}% avg=${r.avg_ms ?? "-"}ms\n`);
+  } catch (e) {
+    box.innerHTML = "";
+    box.append(cardRow(t("row.error"), String(e)));
+    appendLog("error", String(e));
+    showToast("error", String(e));
+  } finally {
+    setBtnBusy(btn, false);
+    hideProgress();
+  }
+}, 300);
 
 export const doPing = debounce(async function doPingInner(): Promise<void> {
   const btn = $("#btn-ping") as HTMLButtonElement;

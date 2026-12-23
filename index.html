@@ -179,6 +179,20 @@
               <div id="ping-out" class="mt-3">
                 <div class="empty-state py-4"><p class="empty-state-text text-xs" data-i18n="empty.ping">Introduce un host y haz clic en Ping</p></div>
               </div>
+              <div class="mt-4 border-t border-slate-800 pt-3">
+                <div class="flex items-center gap-2">
+                  <select id="in-ping-samples" class="input" aria-label="Numero de muestras" data-i18n-aria="ping.samples.aria">
+                    <option value="5" selected>5</option>
+                    <option value="8">8</option>
+                    <option value="10">10</option>
+                  </select>
+                  <button id="btn-ping-monitor" class="btn-secondary" data-requires-net="true" aria-label="Monitorizar ping con umbrales" data-i18n-aria="btn.ping_monitor.aria"><span data-i18n="btn.ping_monitor">Monitorizar ping</span></button>
+                  <span class="text-[11px] leading-tight text-slate-500" data-i18n="ping.monitor.hint">Muestras cada segundo con veredicto por pérdida/latencia.</span>
+                </div>
+                <div id="ping-monitor-out" class="mt-3 space-y-2">
+                  <div class="empty-state py-4"><p class="empty-state-text text-xs" data-i18n="empty.ping_monitor">Sin monitorizar todavía.</p></div>
+                </div>
+              </div>
             </div>
 
             <div class="card">
