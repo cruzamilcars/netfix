@@ -5,6 +5,8 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 ## [Unreleased]
 
 ### Añadido
+- **Velocidad de descarga** — botón en Diagnóstico que mide throughput real (curl `speed_download`, timeout 30 s) contra el endpoint de Cloudflare (10 MB, sin clave); URL propia opcional validada http(s) sin metacaracteres. Sin caché: cada clic mide de nuevo, porque una medición cacheada miente sobre la red actual.
+  - 119 tests Rust (3 nuevos: parseo de velocidad y basura, conversión a Mbps, reglas de URL). Evidencia real: curl en esta máquina devolvió 15403383 B/s (~123 Mbps).
 - **Deshabilitar arranque** — botón por fila en la tarjeta de arranque (dos pasos: armar → confirmar):
   - Windows: borra el valor Run (`reg delete /f`); HKCU directo, HKLM vía elevación UAC existente (nunca silencioso).
   - macOS: mueve el plist a `~/Library/Application Support/NetFix/startup-backup/` (reversible renombrando de vuelta), con guard anti-traversal (padre canónico == directorio permitido) y validación estricta del nombre (sin separadores/comillas/control).

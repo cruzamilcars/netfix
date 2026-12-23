@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { debounce } from "../utils/async";
 import { isLocalHost } from "../utils/net";
 import { t, tf } from "../i18n";
-import type { ArpCheck, BatteryHealth, DiskHealth, HostsEntry, NetworkInfo, PingResult, PostureCheck, SavedNetwork, SpoolerStatus, StartupItem, SystemUptime, WifiInfo, WifiPassword, WolResult } from "../types";
+import type { ArpCheck, BatteryHealth, DiskHealth, HostsEntry, NetworkInfo, PingResult, PostureCheck, SavedNetwork, SpeedResult, SpoolerStatus, StartupItem, SystemUptime, WifiInfo, WifiPassword, WolResult } from "../types";
 import { $, getCached, setCache, deduped, ui } from "./dom";
 import { appendLog } from "./console";
 import { showToast } from "./toasts";
@@ -556,6 +556,28 @@ function renderArpWatch(box: HTMLDivElement, checks: ArpCheck[]): void {
     report += `${arpIdLabel(c.id)}: ${postureStatusLabel(c.status)}${detail}\n`;
   }
   diagAdd("ARP", report);
+}
+
+export async function runSpeedTest(): Promise<void> {
+  const box = $("#speed-out") as HTMLDivElement;
+  // Sin cache a proposito: una medicion cacheada miente sobre la red actual.
+  box.innerHTML = "";
+  box.append(spinnerEl());
+  showProgress();
+  try {
+    const r = await invoke<SpeedResult>("speed_test", { url: null });
+    box.innerHTML = "";
+    box.append(cardRow(t("speed.download"), `${r.mbps} Mbps`));
+    box.append(cardRow(t("speed.target"), r.target));
+    appendLog("success", tf("speed.measured", { mbps: String(r.mbps) }));
+  } catch (e) {
+    box.innerHTML = "";
+    box.append(cardRow(t("row.error"), String(e)));
+    appendLog("error", String(e));
+    showToast("error", String(e));
+  } finally {
+    hideProgress();
+  }
 }
 
 export async function showSavedWifiNetworks(): Promise<void> {
