@@ -862,8 +862,29 @@ pub fn upnp_list_port_mappings(app: AppHandle) -> Result<Vec<PortMapping>, Strin
     soap_get_port_mappings(&app, &gateway, &control_url)
 }
 
+// validate_protocol: UPnP IGD solo define TCP/UDP. El valor viaja al
+// cuerpo SOAP del router; aceptar cualquier string seria inyeccion XML
+// (cerrar el tag e insertar elementos/acciones extra), la misma familia
+// que el xml_escape de #11: una entrada controlada por un dispositivo en
+// la LAN no debe alterar la config del router. Whitelist estricta con
+// normalizacion a mayusculas; cualquier otra cosa -> error honesto.
+fn validate_protocol(p: &str) -> Result<String, String> {
+    match p.trim().to_ascii_uppercase().as_str() {
+        "TCP" => Ok("TCP".into()),
+        "UDP" => Ok("UDP".into()),
+        _ => Err(tr(
+            "Protocolo invalido: use TCP o UDP",
+            "Invalid protocol: use TCP or UDP",
+        )
+        .into()),
+    }
+}
+
 #[tauri::command]
 pub fn upnp_delete_port_mapping(app: AppHandle, external_port: u16, protocol: String) -> Result<String, String> {
+    // Whitelist ANTES de construir el body SOAP: sin esto el protocol
+    // llegaba crudo a <NewProtocol>{protocol}</NewProtocol> (CWE-91).
+    let protocol = validate_protocol(&protocol)?;
     let gateway = detect_gateway_ip(&app)?;
     let control_url = discover_igd_control_url(&app, &gateway)?;
     let args = format!("<NewRemoteHost></NewRemoteHost><NewExternalPort>{external_port}</NewExternalPort><NewProtocol>{protocol}</NewProtocol>");
@@ -1244,5 +1265,29 @@ Interface: 192.168.1.100 --- 0x3
     fn avg_ping_english_windows() {
         let out = "Ping statistics for 8.8.8.8:\r\n    Packets: Sent = 4, Received = 4, Lost = 0 (0% loss),\r\nApproximate round trip times in milli-seconds:\r\n    Minimum = 9ms, Maximum = 13ms, Average = 11ms";
         assert_eq!(parse_avg_ping(out, true), Some(11.0));
+    }
+
+    #[test]
+    fn validate_protocol_acepta_solo_tcp_udp() {
+        assert_eq!(validate_protocol("TCP").unwrap(), "TCP");
+        assert_eq!(validate_protocol("UDP").unwrap(), "UDP");
+        // Case-insensitive + trim: el IGD reporta mayusculas, pero el
+        // valor llega del frontend y no debe fallar por formato.
+        assert_eq!(validate_protocol("tcp").unwrap(), "TCP");
+        assert_eq!(validate_protocol(" udp ").unwrap(), "UDP");
+    }
+
+    #[test]
+    fn validate_protocol_rechaza_inyeccion_xml() {
+        // Familia #11: cerrar el tag y meter elementos extra al body
+        // SOAP hacia el router. Ninguno pasa la whitelist.
+        assert!(validate_protocol(
+            "TCP</NewProtocol><NewInternalClient>1.2.3.4</NewInternalClient><NewProtocol>UDP"
+        )
+        .is_err());
+        assert!(validate_protocol("").is_err());
+        assert!(validate_protocol("SCTP").is_err());
+        assert!(validate_protocol("TCP UDP").is_err());
+        assert!(validate_protocol("TCP>").is_err());
     }
 }
