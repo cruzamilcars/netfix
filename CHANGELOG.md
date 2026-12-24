@@ -22,6 +22,17 @@ actualización. Detalle por pieza en las secciones Unreleased siguientes
 
 ## [Unreleased]
 
+### Nuevas funciones
+- **Test de velocidad completo**: subida, latencia y jitter junto a la
+  descarga (el estándar 2025-2026 de Ookla/fast.com/Cloudflare; antes
+  solo medía descarga). Latencia = promedio de 5 muestras
+  `time_starttransfer` contra cuerpo de 0 bytes; jitter = media de las
+  variaciones absolutas entre muestras (semejante RFC 3550); subida de
+  5 MB contra `__up` de Cloudflare (endpoint verificado en vivo), con
+  payload temporal siempre borrado. Con URL propia solo se mide
+  descarga: los demás campos vuelven `null` honesto, no cero inventado.
+  3 tests nuevos (conversión a ms, jitter, promedio).
+
 ### Seguridad
 - **Inyección XML en SOAP UPnP (CWE-91)**: `upnp_delete_port_mapping`
   validaba `external_port` (u16) pero inyectaba `protocol` crudo al

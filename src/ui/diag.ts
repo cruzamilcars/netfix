@@ -609,8 +609,14 @@ export async function runSpeedTest(): Promise<void> {
     const r = await invoke<SpeedResult>("speed_test", { url: null });
     box.innerHTML = "";
     box.append(cardRow(t("speed.download"), `${r.mbps} Mbps`));
+    // Subida/latencia/jitter: null cuando la URL propia no los soporta
+    // (el backend los devuelve honestamente en vez de 0 inventado).
+    if (r.upload_mbps != null) box.append(cardRow(t("speed.upload"), `${r.upload_mbps} Mbps`));
+    if (r.latency_ms != null) box.append(cardRow(t("speed.latency"), `${r.latency_ms} ms`));
+    if (r.jitter_ms != null) box.append(cardRow(t("speed.jitter"), `${r.jitter_ms} ms`));
     box.append(cardRow(t("speed.target"), r.target));
     appendLog("success", tf("speed.measured", { mbps: String(r.mbps) }));
+    if (r.upload_mbps != null) appendLog("success", tf("speed.measured_up", { mbps: String(r.upload_mbps) }));
   } catch (e) {
     box.innerHTML = "";
     box.append(cardRow(t("row.error"), String(e)));
