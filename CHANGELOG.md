@@ -23,6 +23,15 @@ actualización. Detalle por pieza en las secciones Unreleased siguientes
 ## [Unreleased]
 
 ### Seguridad
+- **Inyección XML en SOAP UPnP (CWE-91)**: `upnp_delete_port_mapping`
+  validaba `external_port` (u16) pero inyectaba `protocol` crudo al
+  cuerpo SOAP (`<NewProtocol>{protocol}</NewProtocol>`). Un mapeo con un
+  protocolo manipulado —entrada de un dispositivo en la LAN, la misma
+  familia que #11— cerraba el tag e insertaba elementos extra hacia el
+  router. Whitelist estricta TCP/UDP (normalizada a mayúsculas) antes de
+  construir el body; cualquier otra cosa → error honesto que el frontend
+  muestra en log y toast. 2 tests nuevos (aceptación TCP/UDP con
+  case-insensitive y trim; rechazo de inyección/basura).
 - **XSS en el Escudo (CWE-79)**: toda interpolación de datos de red a
   `innerHTML` en `shield.ts` pasa ahora por `htmlEscape` — entradas ARP
   (IP/MAC/vendedor), descripciones de mapeos UPnP, servidores DNS
