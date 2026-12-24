@@ -32,7 +32,7 @@ export interface BrowserEntry { name: string; url: string; title: string; last_v
 export interface QosResult { os: string; message: string; needs_restart: boolean; }
 export interface UpdateInfo { current: string; latest: string; update_available: boolean; dev_build_ahead?: boolean; url: string; }
 export interface DeviceInfo { ip: string; mac: string; vendor: string; }
-export interface DnsProfile { id: string; label_es: string; label_en: string; servers: string[]; }
+export interface DnsProfile { id: string; label_es: string; label_en: string; servers: string[]; doh: string | null; }
 export interface RouterStatus { gateway: string; model: string; latency_ms: number | null; }
 export interface PortMapping { external_port: number; protocol: string; internal_ip: string; internal_port: number; description: string; }
 export interface FritzInfo { detected: boolean; model: string; firmware: string; ip: string; }
