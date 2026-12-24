@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { csvEscape, fmtBytes, fmtSpeed, relativeTime } from "./format";
+import { csvEscape, fmtBytes, fmtSpeed, htmlEscape, relativeTime } from "./format";
 
 describe("fmtBytes", () => {
   it("formats bytes", () => {
@@ -30,6 +30,31 @@ describe("csvEscape", () => {
   });
   it("handles empty", () => {
     expect(csvEscape("")).toBe('""');
+  });
+});
+
+describe("htmlEscape", () => {
+  it("neutraliza tags de inyeccion", () => {
+    expect(htmlEscape("<img src=x onerror=alert(1)>")).toBe(
+      "&lt;img src=x onerror=alert(1)&gt;",
+    );
+    expect(htmlEscape("<script>steal()</script>")).toBe(
+      "&lt;script&gt;steal()&lt;/script&gt;",
+    );
+  });
+  it("escapa comillas y ampersand (contextos de atributo)", () => {
+    expect(htmlEscape('" onmouseover="x')).toBe("&quot; onmouseover=&quot;x");
+    expect(htmlEscape("a&b")).toBe("a&amp;b");
+    expect(htmlEscape("it's")).toBe("it&#39;s");
+  });
+  it("deja pasar texto y unicode de SSID normal", () => {
+    expect(htmlEscape("Mi red 5GHz")).toBe("Mi red 5GHz");
+    expect(htmlEscape("Café ñ ño")).toBe("Café ñ ño");
+    expect(htmlEscape("")).toBe("");
+  });
+  it("es idempotente para doble escape", () => {
+    const once = htmlEscape("<b>");
+    expect(htmlEscape(once)).toBe("&amp;lt;b&amp;gt;");
   });
 });
 
