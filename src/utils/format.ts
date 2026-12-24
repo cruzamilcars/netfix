@@ -15,6 +15,22 @@ export function csvEscape(v: string): string {
   return `"${String(v).replace(/"/g, '""')}"`;
 }
 
+/** Escape HTML para interpolaciones dentro de innerHTML/atributos.
+ *  Los datos que pintan el Escudo vienen de la red y los controla un
+ *  atacante en la LAN: friendlyName/modelName de UPnP y TR-064, descripciones
+ *  IGD, entradas ARP, errores de comandos. Sin escape, un gateway malicioso
+ *  inyecta script en el webview de Tauri y desde ahi invoca cualquier
+ *  comando registrado (leer claves Wi-Fi, cambiar config del router).
+ *  Contraparte de csvEscape: mismo texto, contexto de salida distinto. */
+export function htmlEscape(v: string): string {
+  return v
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
 /** Relative timestamp. `lang` switches ahora/hace <-> now/ago. */
 export function relativeTime(ts: number, lang: "es" | "en" = "es", now: number = Date.now()): string {
   const diff = now - ts;

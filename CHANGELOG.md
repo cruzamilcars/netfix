@@ -22,6 +22,17 @@ actualización. Detalle por pieza en las secciones Unreleased siguientes
 
 ## [Unreleased]
 
+### Seguridad
+- **XSS en el Escudo (CWE-79)**: toda interpolación de datos de red a
+  `innerHTML` en `shield.ts` pasa ahora por `htmlEscape` — entradas ARP
+  (IP/MAC/vendedor), descripciones de mapeos UPnP, servidores DNS
+  actuales, modelo/gateway del router y el `FritzInfo` de TR-064. Esos
+  strings los controla un dispositivo en la LAN (UPnP/SSDP, ARP), y desde
+  el webview de Tauri el script inyectado invocaba cualquier comando
+  registrado (p. ej. `fritz_get_wifi` para leer la clave Wi-Fi). Los 4
+  puntos de `String(e)` en errores también; el resto de sinks ya usaban
+  `textContent`/`t()` (#30).
+
 ### Añadido
 - **Perfiles DNS cifrados (DoH/DoT)** — 3 perfiles nuevos en el escudo DNS (Cloudflare, Quad9, Google) con la plantilla HTTPS del proveedor:
   - Windows: `Set-DnsClientDohServerAddress` con `AutoUpgrade` y `AllowFallbackToUdp=false` — cifrado real sin fallback a UDP plaintext; si falta elevación o el cmdlet no existe, se reporta honestamente en el log en vez de fingir éxito.
