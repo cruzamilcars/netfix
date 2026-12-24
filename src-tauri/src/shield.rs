@@ -28,6 +28,10 @@ pub struct DnsProfile {
     pub label_es: String,
     pub label_en: String,
     pub servers: Vec<String>,
+    /// Plantilla HTTPS del proveedor (solo perfiles cifrados): Windows la
+    /// registra con Set-DnsClientDohServerAddress; en Linux el mismo flag
+    /// activa el equivalente nativo DoT via resolvectl dnsovertls.
+    pub doh: Option<String>,
 }
 
 // ────────────────────────────── MAC Vendor ────
@@ -241,18 +245,25 @@ fn parse_arp(content: &str) -> Result<Vec<DeviceInfo>, String> {
 #[tauri::command]
 pub fn dns_profiles() -> Vec<DnsProfile> {
     vec![
-        DnsProfile { id: "quad9".into(), label_es: "Quad9 (9.9.9.9) — Seguro".into(), label_en: "Quad9 (9.9.9.9) — Secure".into(), servers: vec!["9.9.9.9".into(), "149.112.112.112".into()] },
-        DnsProfile { id: "cloudflare_family".into(), label_es: "Cloudflare Family (1.1.1.3) — Malware".into(), label_en: "Cloudflare Family (1.1.1.3) — Malware Block".into(), servers: vec!["1.1.1.3".into(), "1.0.0.3".into()] },
-        DnsProfile { id: "cloudflare".into(), label_es: "Cloudflare (1.1.1.1) — Rápido".into(), label_en: "Cloudflare (1.1.1.1) — Fast".into(), servers: vec!["1.1.1.1".into(), "1.0.0.1".into()] },
-        DnsProfile { id: "google".into(), label_es: "Google (8.8.8.8) — General".into(), label_en: "Google (8.8.8.8) — General".into(), servers: vec!["8.8.8.8".into(), "8.8.4.4".into()] },
-        DnsProfile { id: "opendns".into(), label_es: "OpenDNS (208.67.222.222) — Familia".into(), label_en: "OpenDNS (208.67.222.222) — Family".into(), servers: vec!["208.67.222.222".into(), "208.67.220.220".into()] },
+        DnsProfile { id: "quad9".into(), label_es: "Quad9 (9.9.9.9) — Seguro".into(), label_en: "Quad9 (9.9.9.9) — Secure".into(), servers: vec!["9.9.9.9".into(), "149.112.112.112".into()], doh: None },
+        DnsProfile { id: "cloudflare_family".into(), label_es: "Cloudflare Family (1.1.1.3) — Malware".into(), label_en: "Cloudflare Family (1.1.1.3) — Malware Block".into(), servers: vec!["1.1.1.3".into(), "1.0.0.3".into()], doh: None },
+        DnsProfile { id: "cloudflare".into(), label_es: "Cloudflare (1.1.1.1) — Rápido".into(), label_en: "Cloudflare (1.1.1.1) — Fast".into(), servers: vec!["1.1.1.1".into(), "1.0.0.1".into()], doh: None },
+        DnsProfile { id: "google".into(), label_es: "Google (8.8.8.8) — General".into(), label_en: "Google (8.8.8.8) — General".into(), servers: vec!["8.8.8.8".into(), "8.8.4.4".into()], doh: None },
+        DnsProfile { id: "opendns".into(), label_es: "OpenDNS (208.67.222.222) — Familia".into(), label_en: "OpenDNS (208.67.222.222) — Family".into(), servers: vec!["208.67.222.222".into(), "208.67.220.220".into()], doh: None },
         // Tendencia 2024-2026: DNS con bloqueo de anuncios/tracking y sin
         // registros. AdGuard publica sus IPs (94.140.14.14/15); Mullvad
         // publica 194.242.2.2/193.138.218.74 (mullvad.net/help/dns).
-        DnsProfile { id: "adguard".into(), label_es: "AdGuard (94.140.14.14) — Sin anuncios".into(), label_en: "AdGuard (94.140.14.14) — Ad Blocking".into(), servers: vec!["94.140.14.14".into(), "94.140.15.15".into()] },
-        DnsProfile { id: "adguard_family".into(), label_es: "AdGuard Family (94.140.14.15) — Familia".into(), label_en: "AdGuard Family (94.140.14.15) — Family".into(), servers: vec!["94.140.14.15".into(), "94.140.15.16".into()] },
-        DnsProfile { id: "mullvad".into(), label_es: "Mullvad (194.242.2.2) — Privado".into(), label_en: "Mullvad (194.242.2.2) — Private".into(), servers: vec!["194.242.2.2".into(), "193.138.218.74".into()] },
-        DnsProfile { id: "restore".into(), label_es: "Restaurar DHCP (automático)".into(), label_en: "Restore DHCP (automatic)".into(), servers: vec![] },
+        DnsProfile { id: "adguard".into(), label_es: "AdGuard (94.140.14.14) — Sin anuncios".into(), label_en: "AdGuard (94.140.14.14) — Ad Blocking".into(), servers: vec!["94.140.14.14".into(), "94.140.15.15".into()], doh: None },
+        DnsProfile { id: "adguard_family".into(), label_es: "AdGuard Family (94.140.14.15) — Familia".into(), label_en: "AdGuard Family (94.140.14.15) — Family".into(), servers: vec!["94.140.14.15".into(), "94.140.15.16".into()], doh: None },
+        DnsProfile { id: "mullvad".into(), label_es: "Mullvad (194.242.2.2) — Privado".into(), label_en: "Mullvad (194.242.2.2) — Private".into(), servers: vec!["194.242.2.2".into(), "193.138.218.74".into()], doh: None },
+        // Tendencia 2025-2026: DNS cifrado de extremo a extremo. Windows
+        // registra la plantilla HTTPS del proveedor (DoH); en Linux el mismo
+        // flag activa DoT (resolvectl dnsovertls), el cifrado nativo de
+        // systemd-resolved sobre el mismo IP, sin fallback a UDP plaintext.
+        DnsProfile { id: "cloudflare_doh".into(), label_es: "Cloudflare (1.1.1.1) — DoH cifrado".into(), label_en: "Cloudflare (1.1.1.1) — Encrypted DoH".into(), servers: vec!["1.1.1.1".into(), "1.0.0.1".into()], doh: Some("https://cloudflare-dns.com/dns-query".into()) },
+        DnsProfile { id: "quad9_doh".into(), label_es: "Quad9 (9.9.9.9) — DoH seguro".into(), label_en: "Quad9 (9.9.9.9) — Secure DoH".into(), servers: vec!["9.9.9.9".into(), "149.112.112.112".into()], doh: Some("https://dns.quad9.net/dns-query".into()) },
+        DnsProfile { id: "google_doh".into(), label_es: "Google (8.8.8.8) — DoH".into(), label_en: "Google (8.8.8.8) — DoH".into(), servers: vec!["8.8.8.8".into(), "8.8.4.4".into()], doh: Some("https://dns.google/dns-query".into()) },
+        DnsProfile { id: "restore".into(), label_es: "Restaurar DHCP (automático)".into(), label_en: "Restore DHCP (automatic)".into(), servers: vec![], doh: None },
     ]
 }
 
@@ -293,14 +304,14 @@ pub fn apply_dns_profile(app: AppHandle, profile_id: String) -> Result<String, S
 
     let os = RunningOs::detect();
     match os {
-        RunningOs::Windows => apply_dns_windows(&app, &profile.servers, &profile_id),
-        RunningOs::Linux => apply_dns_linux(&app, &profile.servers, &profile_id),
-        RunningOs::Macos => apply_dns_macos(&app, &profile.servers, &profile_id),
+        RunningOs::Windows => apply_dns_windows(&app, &profile.servers, &profile_id, profile.doh.as_deref()),
+        RunningOs::Linux => apply_dns_linux(&app, &profile.servers, &profile_id, profile.doh.as_deref()),
+        RunningOs::Macos => apply_dns_macos(&app, &profile.servers, &profile_id, profile.doh.as_deref()),
         RunningOs::Other => Err(tr("Sistema operativo no soportado", "Unsupported operating system").into()),
     }
 }
 
-fn apply_dns_windows(app: &AppHandle, servers: &[String], profile_id: &str) -> Result<String, String> {
+fn apply_dns_windows(app: &AppHandle, servers: &[String], profile_id: &str, doh: Option<&str>) -> Result<String, String> {
     let iface = windows_iface_name().ok_or_else(|| {
         let msg = tr("No se detectó interfaz de red activa", "No active network interface detected");
         log(app, "error", msg);
@@ -324,11 +335,54 @@ fn apply_dns_windows(app: &AppHandle, servers: &[String], profile_id: &str) -> R
         let out2 = temp_path("netfix_dns_add", "log");
         run_capture_silent(&["netsh", "interface", "ip", "add", "dns", &iface, sec, "index=2"].as_slice(), &out2);
     }
+    let mut message = format!("{} {primary}", tr("DNS aplicado:", "DNS applied:"));
+    if let Some(template) = doh {
+        message = format!("{message} · {}", apply_doh_windows(app, primary, template));
+    }
     log(app, "success", format!("{} {profile_id}", tr("Perfil DNS aplicado:", "DNS profile applied:")));
-    Ok(format!("{} {primary}", tr("DNS aplicado:", "DNS applied:")))
+    Ok(message)
 }
 
-fn apply_dns_linux(app: &AppHandle, servers: &[String], profile_id: &str) -> Result<String, String> {
+/// Registra la plantilla DoH del proveedor para este servidor: Windows
+/// resuelve por HTTPS con AutoUpgrade y sin fallback a UDP plaintext
+/// (AllowFallbackToUdp=false) - cifrado real, no "best effort". Requiere
+/// administrador; si falta elevación o el cmdlet no existe (Win10 <1809)
+/// se reporta honestamente en vez de fingir éxito.
+fn apply_doh_windows(app: &AppHandle, server: &str, template: &str) -> String {
+    if !crate::admin::is_admin() {
+        let msg = tr(
+            "DoH no activado: ejecuta NetFix como administrador",
+            "DoH not activated: run NetFix as administrator",
+        );
+        log(app, "warn", msg);
+        return msg.to_string();
+    }
+    let ps = format!(
+        "Set-DnsClientDohServerAddress -ServerAddress {server} -DohTemplate '{template}' \
+         -AllowFallbackToUdp $false -AutoUpgrade $true"
+    );
+    let out = temp_path("netfix_dns_doh", "log");
+    match run_capture_silent(&["powershell", "-NoProfile", "-Command", &ps].as_slice(), &out) {
+        Ok(0) => {
+            log(app, "success", tr("DoH activado", "DoH enabled"));
+            tr("DoH activado", "DoH enabled").to_string()
+        }
+        other => {
+            let detail = match other {
+                Ok(code) => format!("exit {code}"),
+                Err(e) => e,
+            };
+            log(app, "error", format!("DoH no activado: {detail}"));
+            tr(
+                "DoH no activado (sin elevación o cmdlet no disponible)",
+                "DoH not activated (no elevation or cmdlet unavailable)",
+            )
+            .to_string()
+        }
+    }
+}
+
+fn apply_dns_linux(app: &AppHandle, servers: &[String], profile_id: &str, doh: Option<&str>) -> Result<String, String> {
     let iface = linux_iface_name().ok_or_else(|| {
         let msg = tr("No se detectó interfaz de red activa", "No active network interface detected");
         log(app, "error", msg);
@@ -337,6 +391,7 @@ fn apply_dns_linux(app: &AppHandle, servers: &[String], profile_id: &str) -> Res
 
     if profile_id == "restore" {
         let out = temp_path("netfix_dns", "log");
+        // revert deshace también dnsovertls (documentado en resolvectl(1)).
         run_capture_silent(&["resolvectl", "revert", &iface].as_slice(), &out);
         log(app, "success", tr("DNS restaurado a DHCP", "DNS restored to DHCP"));
         return Ok(tr("DNS restaurado a DHCP (automático)", "DNS restored to DHCP (automatic)").into());
@@ -346,11 +401,33 @@ fn apply_dns_linux(app: &AppHandle, servers: &[String], profile_id: &str) -> Res
     let all_servers = servers.join(" ");
     let out = temp_path("netfix_dns", "log");
     run_capture_silent(&["resolvectl", "dns", &iface, &all_servers].as_slice(), &out);
+    let mut message = format!("{} {primary}", tr("DNS aplicado:", "DNS applied:"));
+    if doh.is_some() {
+        // systemd-resolved no implementa DoH; su cifrado nativo es DoT sobre
+        // el mismo IP (resolvectl dnsovertls <LINK> <MODE>, resolvectl(1)).
+        // "yes" = estricto: si el servidor no soporta TLS, falla en claro
+        // en vez de caer silencioso a UDP plaintext.
+        let out = temp_path("netfix_dns_dot", "log");
+        match run_capture_silent(&["resolvectl", "dnsovertls", &iface, "yes"].as_slice(), &out) {
+            Ok(0) => message = format!("{message} · {}", tr("DoT activado", "DoT enabled")),
+            other => {
+                let detail = match other {
+                    Ok(code) => format!("exit {code}"),
+                    Err(e) => e,
+                };
+                log(app, "warn", format!("DoT no activado: {detail}"));
+                message = format!(
+                    "{message} · {}",
+                    tr("DoT no activado (systemd-resolved no disponible)", "DoT not activated (systemd-resolved unavailable)")
+                );
+            }
+        }
+    }
     log(app, "success", format!("{} {profile_id}", tr("Perfil DNS aplicado:", "DNS profile applied:")));
-    Ok(format!("{} {primary}", tr("DNS aplicado:", "DNS applied:")))
+    Ok(message)
 }
 
-fn apply_dns_macos(app: &AppHandle, servers: &[String], _profile_id: &str) -> Result<String, String> {
+fn apply_dns_macos(app: &AppHandle, servers: &[String], _profile_id: &str, doh: Option<&str>) -> Result<String, String> {
     let iface = macos_active_iface().ok_or_else(|| {
         let msg = tr("No se detectó interfaz de red activa", "No active network interface detected");
         log(app, "error", msg);
@@ -368,7 +445,19 @@ fn apply_dns_macos(app: &AppHandle, servers: &[String], _profile_id: &str) -> Re
     cmd.extend_from_slice(&dns_args);
     run_capture_silent(&cmd, &out);
     log(app, "success", format!("{} {iface}", tr("DNS aplicado en", "DNS applied on")));
-    Ok(format!("{} {iface}", tr("DNS aplicado en", "DNS applied on")))
+    let mut message = format!("{} {iface}", tr("DNS aplicado en", "DNS applied on"));
+    if doh.is_some() {
+        // networksetup no expone DoH/DoT: en macOS el cifrado se activa en
+        // Ajustes del Sistema > Red > DNS. Se dice en vez de fingirlo.
+        message = format!(
+            "{message} · {}",
+            tr(
+                "DoH: actívalo en Ajustes del Sistema > Red > DNS",
+                "DoH: enable it in System Settings > Network > DNS"
+            )
+        );
+    }
+    Ok(message)
 }
 
 fn windows_iface_name() -> Option<String> {
@@ -1031,10 +1120,10 @@ Interface: 192.168.1.100 --- 0x3
 
     #[test]
     fn dns_profiles_count() {
-        // 2026: 5 clásicos + AdGuard + AdGuard Family + Mullvad + restore.
-        assert_eq!(dns_profiles().len(), 9);
+        // 2026: 5 clásicos + AdGuard + AdGuard Family + Mullvad + 3 DoH + restore.
+        assert_eq!(dns_profiles().len(), 12);
         assert_eq!(dns_profiles()[0].id, "quad9");
-        assert_eq!(dns_profiles()[8].id, "restore");
+        assert_eq!(dns_profiles()[11].id, "restore");
     }
 
     #[test]
@@ -1069,6 +1158,27 @@ Interface: 192.168.1.100 --- 0x3
         let last = profiles.last().unwrap();
         assert_eq!(last.id, "restore");
         assert!(last.servers.is_empty());
+    }
+
+    #[test]
+    fn dns_profiles_doh_validos() {
+        // Tendencia 2025-2026: los perfiles cifrados traen la plantilla
+        // HTTPS del proveedor (DoH en Windows, DoT en Linux). Sin plantilla
+        // no hay cifrado que fingir; restore jamás la lleva.
+        let profiles = dns_profiles();
+        let doh: Vec<_> = profiles.iter().filter(|p| p.doh.is_some()).collect();
+        assert_eq!(doh.len(), 3, "perfiles DoH esperados: 3");
+        for p in doh {
+            let template = p.doh.as_deref().unwrap();
+            assert!(template.starts_with("https://"), "plantilla sin https en {}: {template}", p.id);
+            assert!(!template.ends_with('/'), "plantilla con slash final en {}: {template}", p.id);
+            assert!(!p.servers.is_empty(), "perfil DoH sin servidores: {}", p.id);
+            for s in &p.servers {
+                assert!(is_valid_ipv4_server(s), "IP inválida en {}: {s}", p.id);
+            }
+        }
+        let restore = profiles.last().unwrap();
+        assert!(restore.doh.is_none(), "restore no debe llevar plantilla DoH");
     }
 
     #[test]

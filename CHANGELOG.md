@@ -23,6 +23,11 @@ actualización. Detalle por pieza en las secciones Unreleased siguientes
 ## [Unreleased]
 
 ### Añadido
+- **Perfiles DNS cifrados (DoH/DoT)** — 3 perfiles nuevos en el escudo DNS (Cloudflare, Quad9, Google) con la plantilla HTTPS del proveedor:
+  - Windows: `Set-DnsClientDohServerAddress` con `AutoUpgrade` y `AllowFallbackToUdp=false` — cifrado real sin fallback a UDP plaintext; si falta elevación o el cmdlet no existe, se reporta honestamente en el log en vez de fingir éxito.
+  - Linux: `resolvectl dnsovertls <iface> yes` (DoT, el cifrado nativo de systemd-resolved sobre el mismo IP; `revert` lo deshace).
+  - macOS: se aplica el DNS plano y se indica dónde activar DoH (Ajustes del Sistema), porque `networksetup` no lo expone.
+  - Test: plantillas https://, servidores con IP válida, restore sin plantilla.
 - **Monitor de ping con umbrales** — control dentro de la tarjeta Ping: N muestras (5/8/10, cada 1 s) reutilizando el ping existente, con pérdida %, latencia media/mín/máx y veredicto: OK / Degradada (pérdida >0% o ≥80 ms) / En riesgo (pérdida ≥20% o ≥150 ms) / Sin respuesta. Estadísticas puras testeadas por umbral exacto.
 - **Correcciones de postura con confirmación** — los checks en riesgo de la tarjeta de postura ahora tienen botón Corregir en dos pasos (armar → confirmar):
   - Windows vía elevación existente (UAC, nunca silencioso): activa el firewall por perfil, reactiva Defender en tiempo real, re-activa UAC, apaga RDP (fDenyTSConnections) y desactiva SMBv1. Whitelist cerrada de scripts fijos por check — nada construido desde la entrada del usuario llega a ejecutarse.
