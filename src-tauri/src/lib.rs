@@ -1,6 +1,7 @@
 mod admin;
 mod arpwatch;
 mod battery;
+mod bufferbloat;
 mod diag;
 mod history;
 mod hosts;
@@ -42,6 +43,7 @@ use wol::wol_send;
 use spooler::spooler_status;
 use savedwifi::saved_wifi_networks;
 use speedtest::speed_test;
+use bufferbloat::bufferbloat_test;
 use router_admin::{detect_fritz, fritz_get_wifi, fritz_set_ssid, fritz_set_channel, fritz_set_password, open_router_panel};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -59,6 +61,7 @@ pub fn run() {
             get_app_version,
             get_wifi_info,
             get_wifi_password,
+            wifi_scan,
             get_network_info,
             disk_health,
             battery_health,
@@ -74,6 +77,7 @@ pub fn run() {
             spooler_status,
             saved_wifi_networks,
             speed_test,
+            bufferbloat_test,
             download_latest_release,
             ping_host,
             ping_monitor,

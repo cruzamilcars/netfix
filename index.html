@@ -318,6 +318,15 @@
                 <div class="empty-state"><span class="empty-state-icon" aria-hidden="true">??</span><p class="empty-state-text" data-i18n="empty.speed">Haz clic en "Medir velocidad" para descargar la muestra</p></div>
               </div>
             </div>
+
+            <div class="card">
+              <h2 class="card-title" data-i18n="card.bufferbloat.title">Bufferbloat (latencia bajo carga)</h2>
+              <p class="card-desc" data-i18n="card.bufferbloat.desc">Compara la latencia en reposo con la descarga al 100%: si se dispara, las colas del router están saturadas (el clásico "va lenta la videollamada cuando alguien descarga").</p>
+              <button id="btn-bufferbloat" class="btn-primary" data-requires-net="true" aria-label="Medir latencia bajo carga sostenida" data-i18n-aria="btn.bufferbloat.aria"><span data-i18n="btn.bufferbloat">Medir bajo carga</span></button>
+              <div id="bufferbloat-out" class="mt-3 space-y-2">
+                <div class="empty-state"><span class="empty-state-icon" aria-hidden="true">--</span><p class="empty-state-text" data-i18n="empty.bufferbloat">Haz clic en "Medir bajo carga" para comparar la latencia en reposo y con tráfico</p></div>
+              </div>
+            </div>
           </div>
         </section>
 

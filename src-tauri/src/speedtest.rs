@@ -112,7 +112,7 @@ pub fn valid_speed_url(raw: &str) -> Option<String> {
 
 /// Dispositivo de descarte de curl: la transferencia va a NUL/devnull y
 /// solo el write-out (numero) queda en el archivo de salida.
-fn curl_devnull() -> &'static str {
+pub(crate) fn curl_devnull() -> &'static str {
     if cfg!(windows) { "NUL" } else { "/dev/null" }
 }
 

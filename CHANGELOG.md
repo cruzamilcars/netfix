@@ -23,6 +23,19 @@ actualización. Detalle por pieza en las secciones Unreleased siguientes
 ## [Unreleased]
 
 ### Nuevas funciones
+- **Bufferbloat (latencia bajo carga)**: nueva tarjeta en Diagnóstico que
+  responde "¿se corta la videollamada cuando alguien descarga?". Mide la
+  latencia en reposo (5 muestras de ping a `speed.cloudflare.com`) y
+  repite la medición con una descarga real al 100% corriendo en un hilo
+  (mismo endpoint Cloudflare del test de velocidad, en bucle hasta
+  cortar); el incremento entre ambas se califica A-D con bandas
+  inspiradas en el estándar 2025-2026 de Waveform/Ookla (<30 / <100 /
+  <300 ms). Reposo sin medible → "Sin datos"; reposo ok pero sin eco
+  bajo carga → D (peor caso, sin inventar el número de incremento).
+  Throughput real de la carga aplicada reportado como evidencia (None si
+  no hubo carga, no 0 inventado). Sin caché, ES/EN, incluido en el
+  informe exportado. 4 tests nuevos (bandas de grado, incremento
+  clamped/redondeado, % sin división por cero, veredicto completo).
 - **Escaneo de redes vecinas y recomendación de canal** (WiFi Analyzer):
   `netsh wlan show networks mode=bssid` lista los BSSID vecinos con
   señal/canal/banda/seguridad y recomienda el mejor canal para la banda
@@ -99,6 +112,15 @@ actualización. Detalle por pieza en las secciones Unreleased siguientes
   - "¿Cuándo reinició esto por última vez?" y "¿hay un reinicio esperando que Windows impondrá?" en un clic. Windows vía CIM (`Win32_OperatingSystem.LastBootUpTime`) + claves CBS/WindowsUpdate/PendingFileRenameOperations; macOS vía `kern.boottime` (reinicio pendiente → sin datos, honesto).
   - Valores absurdos (negativos, >10 años) caen en "Sin datos" — nunca se inventa un uptime.
   - 92 tests Rust (3 nuevos: JSON básico, nulls/absurdos, boottime real). Evidencia en máquina Windows: uptime real leído (17494 s) sin CBS pendiente.
+
+### Corregido
+- **Escaneo de redes vecinas (#33): el comando `wifi_scan` no estaba
+  registrado en `generate_handler`** (importado en `lib.rs` pero ausente
+  de la lista), así que el botón "Escanear canales" fallaba en runtime con
+  "command not found" y toda la función quedaba como código muerto (los
+  warnings de `cargo build` lo delataban: `wifi_scan`, `build_scan`,
+  `recommend_channel`, etc. nunca usados). Registrado el comando; los
+  warnings de código muerto de `wifi.rs` desaparecen.
 
 ## [0.12.3] - 2026-12-18
 
