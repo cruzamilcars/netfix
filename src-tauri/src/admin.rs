@@ -224,6 +224,63 @@ fn downloads_dir() -> Result<std::path::PathBuf, String> {
 
 use std::path::PathBuf;
 
+/// Canal de descarga admitido (CWE-494: actualización sin verificar).
+///
+/// `curl -L` sigue cualquier esquema y host que el servidor (o una red
+/// hostil) devuelva: `http://` degrada a claro, `file://` leería un archivo
+/// local y un host ajeno rompe la cadena de confianza hacia GitHub. Solo
+/// HTTPS hacia los dominios reales de entrega de assets.
+fn is_allowed_asset_url(url: &str) -> bool {
+    let Some(rest) = url.strip_prefix("https://") else {
+        return false;
+    };
+    let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+    // `github.com@evil.example` no debe pasar por contener el dominio bueno.
+    if host.contains('@') || host.contains('\\') {
+        return false;
+    }
+    host == "github.com"
+        || host == "objects.githubusercontent.com"
+        || host == "release-assets.githubusercontent.com"
+        || host.ends_with(".githubusercontent.com")
+}
+
+/// Nombre de asset apto para unirse al directorio de Descargas (CWE-22).
+///
+/// El nombre viene de la respuesta de la API: sin separadores de ruta, sin
+/// `..`, sin caracteres de control ni reservados de Windows, para que no
+/// pueda escapar de Descargas ni escribir en otra carpeta.
+fn safe_asset_filename(name: &str) -> Option<String> {
+    let trimmed = name.trim();
+    if trimmed.is_empty() || trimmed == "." || trimmed == ".." {
+        return None;
+    }
+    if trimmed.contains('/') || trimmed.contains('\\') || trimmed.contains("..") {
+        return None;
+    }
+    if trimmed
+        .chars()
+        .any(|c| c.is_control() || matches!(c, ':' | '*' | '?' | '"' | '<' | '>' | '|'))
+    {
+        return None;
+    }
+    Some(trimmed.to_string())
+}
+
+/// Firma de binario esperada por plataforma: `MZ` (PE) en Windows y ELF en
+/// Linux (los AppImage son ELF con el payload adjunto).
+///
+/// Sin esta comprobación, `curl` devuelve exit 0 ante un 404/429 o un portal
+/// cautivo y el cuerpo HTML se guarda como `*_setup.exe` (CWE-754): el usuario
+/// creía tener el instalador y ejecutaba un archivo que no lo era.
+fn looks_like_installer(bytes: &[u8], os: &str) -> bool {
+    match os {
+        "windows" => bytes.starts_with(b"MZ"),
+        "linux" => bytes.starts_with(b"\x7fELF"),
+        _ => false,
+    }
+}
+
 /// Consulta la última release, elige el binario para esta plataforma,
 /// lo descarga a Descargas y devuelve la ruta completa.
 #[tauri::command]
@@ -284,36 +341,87 @@ pub fn download_latest_release(app: AppHandle) -> Result<String, String> {
         .and_then(|a| a.get("browser_download_url").and_then(|u| u.as_str()))
         .ok_or_else(|| tr("No se encontró la URL de descarga.", "Download URL not found.").to_string())?
         .to_string();
+    if !is_allowed_asset_url(&url) {
+        return Err(tr(
+            "La URL de descarga no apunta a GitHub (HTTPS) — actualización cancelada.",
+            "The download URL does not point to GitHub over HTTPS — update cancelled.",
+        )
+        .into());
+    }
+    // Mismo filtro sobre el nombre elegido: se une al directorio de Descargas.
+    let chosen =
+        safe_asset_filename(&chosen).ok_or_else(|| tr("Nombre de archivo de actualización inválido.", "Invalid update file name.").to_string())?;
 
     let dest = downloads_dir()?.join(&chosen);
+    // Descarga a un nombre temporal: si curl se corta a mitad o devuelve un
+    // cuerpo que no es binario, en Descargas nunca queda un `.exe` a medias.
+    let mut staged = dest.clone();
+    staged.set_extension("part");
     log(&app, "info", format!("{} {chosen}…", tr("Descargando", "Downloading")));
 
     let parts: Vec<String> = vec![
         "curl".into(),
         "-L".into(),
+        // --fail: un 404/429/portal cautivo NO es descarga exitosa (antes
+        // guardaba la página de error como instalador con exit 0).
+        "--fail".into(),
+        // Solo HTTPS en la petición y en cada salto de redirección.
+        "--proto".into(),
+        "=https".into(),
+        "--proto-redir".into(),
+        "=https".into(),
         "-m".into(),
         "600".into(),
         "--retry".into(),
         "2".into(),
         "-o".into(),
-        dest.display().to_string(),
+        staged.display().to_string(),
         url,
     ];
     let log_file = temp_path("netfix_dl", "log");
     let mut child = spawn_capture(&parts, &log_file)
         .map_err(|e| format!("{}: {e}", tr("No se pudo iniciar curl", "Could not start curl")))?;
-    let dl_code = crate::net_ops::wait_with_timeout(&mut child, 600)
-        .ok_or_else(|| tr("La descarga agotó el tiempo límite (10 min).", "Download timed out (10 min).").to_string())?;
+    let dl_code = match crate::net_ops::wait_with_timeout(&mut child, 600) {
+        Some(code) => code,
+        None => {
+            // El `?` anterior dejaba el archivo a medias en Descargas.
+            let _ = std::fs::remove_file(&staged);
+            return Err(
+                tr("La descarga agotó el tiempo límite (10 min).", "Download timed out (10 min).")
+                    .into(),
+            );
+        }
+    };
     let _ = read_output_file(&log_file);
     if dl_code != 0 {
-        let _ = std::fs::remove_file(&dest);
+        let _ = std::fs::remove_file(&staged);
         return Err(format!("{} (código {dl_code})", tr("La descarga falló", "Download failed")));
     }
-    let size = std::fs::metadata(&dest).map(|m| m.len()).unwrap_or(0);
+    let size = std::fs::metadata(&staged).map(|m| m.len()).unwrap_or(0);
     if size == 0 {
-        let _ = std::fs::remove_file(&dest);
+        let _ = std::fs::remove_file(&staged);
         return Err(offline_err("El archivo descargado está vacío — verifica tu conexión a internet.", "The downloaded file is empty — check your internet connection."));
     }
+    // Cabecera: el archivo debe empezar como binario de esta plataforma.
+    let mut head = [0u8; 4];
+    let header_ok = std::fs::File::open(&staged)
+        .and_then(|mut f| {
+            use std::io::Read;
+            f.read_exact(&mut head)
+        })
+        .is_ok()
+        && looks_like_installer(&head, os_key);
+    if !header_ok {
+        let _ = std::fs::remove_file(&staged);
+        return Err(tr(
+            "El archivo descargado no es un instalador válido (respuesta de error o archivo corrupto).",
+            "The downloaded file is not a valid installer (error response or corrupt file).",
+        )
+        .into());
+    }
+    // Solo ahora el `.exe`/AppImage definitivo aparece en Descargas.
+    std::fs::rename(&staged, &dest)
+        .map_err(|e| format!("{}: {e}", tr("No se pudo guardar la descarga", "Could not save the download")))?;
 
     let shown = dest.display().to_string();
     log(&app, "success", format!("{}: {shown}", tr("Descargado", "Downloaded")));
@@ -366,5 +474,71 @@ mod tests {
             Some("NetFix_0.5.0_amd64.AppImage")
         );
         assert_eq!(pick_asset(names.to_vec(), "macos"), None);
+    }
+
+    #[test]
+    fn asset_url_only_https_github() {
+        // Canal legítimo (los assets se entregan vía githubusercontent.com).
+        assert!(is_allowed_asset_url(
+            "https://github.com/cruzamilcars/netfix/releases/download/v0.12.4/NetFix_0.12.4_x64-setup.exe"
+        ));
+        assert!(is_allowed_asset_url(
+            "https://objects.githubusercontent.com/github-production-release-asset-2e65be/abc"
+        ));
+        assert!(is_allowed_asset_url(
+            "https://release-assets.githubusercontent.com/github-production-release-asset-2e65be/abc"
+        ));
+        // Degradación, lectura local y host ajeno: fuera (CWE-494).
+        assert!(!is_allowed_asset_url(
+            "http://github.com/cruzamilcars/netfix/releases/download/v1/x.exe"
+        ));
+        assert!(!is_allowed_asset_url("file:///C:/Windows/System32/calc.exe"));
+        assert!(!is_allowed_asset_url(
+            "https://evil.example/NetFix_x64-setup.exe"
+        ));
+        // Dominio sospechoso que solo "contiene" el bueno.
+        assert!(!is_allowed_asset_url(
+            "https://github.com.evil.example/NetFix_x64-setup.exe"
+        ));
+        assert!(!is_allowed_asset_url(
+            "https://github.com@evil.example/NetFix_x64-setup.exe"
+        ));
+        assert!(!is_allowed_asset_url(""));
+    }
+
+    #[test]
+    fn asset_filename_stays_in_downloads() {
+        assert_eq!(
+            safe_asset_filename("NetFix_0.12.4_x64-setup.exe").as_deref(),
+            Some("NetFix_0.12.4_x64-setup.exe")
+        );
+        assert_eq!(
+            safe_asset_filename("  NetFix_0.12.4_amd64.AppImage  ").as_deref(),
+            Some("NetFix_0.12.4_amd64.AppImage")
+        );
+        // Escape de directorio y rutas absolutas (CWE-22).
+        assert!(safe_asset_filename("../../AppData/Roaming/Microsoft/Windows/Start Menu/Programs/Startup/evil.exe").is_none());
+        assert!(safe_asset_filename("..\\evil.exe").is_none());
+        assert!(safe_asset_filename("/etc/cron.d/evil").is_none());
+        assert!(safe_asset_filename("..").is_none());
+        assert!(safe_asset_filename(".").is_none());
+        assert!(safe_asset_filename("").is_none());
+        assert!(safe_asset_filename("   ").is_none());
+        // Reservados de Windows y caracteres de control.
+        assert!(safe_asset_filename("NetFix:setup.exe").is_none());
+        assert!(safe_asset_filename("NetFix*setup.exe").is_none());
+        assert!(safe_asset_filename("evil\nname.exe").is_none());
+    }
+
+    #[test]
+    fn installer_magic_bytes() {
+        // PE de Windows y ELF (los AppImage son ELF).
+        assert!(looks_like_installer(b"MZ\x90\x00", "windows"));
+        assert!(looks_like_installer(b"\x7fELF\x02\x01\x01", "linux"));
+        // Página de error HTML guardada como instalador: rechazada.
+        assert!(!looks_like_installer(b"<!DOCTYPE html>", "windows"));
+        assert!(!looks_like_installer(b"{\"message\":\"Not Found\"}", "windows"));
+        assert!(!looks_like_installer(b"PK\x03\x04", "linux"));
+        assert!(!looks_like_installer(b"MZ", "linux"));
     }
 }
