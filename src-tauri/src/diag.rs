@@ -417,7 +417,7 @@ pub fn get_network_info() -> Result<NetworkInfo, String> {
 
 /// Valida un host (nombre, IPv4 o IPv6): evita inyección de flags
 /// (p. ej. "-v") y caracteres peligrosos en los comandos.
-fn validate_host(host: &str) -> Result<String, String> {
+pub(crate) fn validate_host(host: &str) -> Result<String, String> {
     let h = host.trim();
     if h.is_empty() {
         return Err("Indica un host válido (p. ej. google.com o 8.8.8.8).".into());
@@ -484,7 +484,7 @@ fn extract_ms(after_marker: &str) -> Option<f64> {
 
 /// Parseo independiente del idioma: cuenta respuestas por "ttl=" y promedia
 /// los tiempos individuales ("time=", "tiempo=", "<1ms").
-fn parse_ping(output: &str) -> (Option<u32>, Option<f64>) {
+pub(crate) fn parse_ping(output: &str) -> (Option<u32>, Option<f64>) {
     let mut received_count = 0u32;
     let mut total = 0f64;
     let mut times = 0u32;

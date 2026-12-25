@@ -4,7 +4,7 @@ import { debounce } from "../utils/async";
 import { isLocalHost } from "../utils/net";
 import { t, tf } from "../i18n";
 import { htmlEscape } from "../utils/format";
-import type { ArpCheck, BatteryHealth, DiskHealth, HostsEntry, NetworkInfo, PingMonitorResult, PingResult, PostureCheck, SavedNetwork, SpeedResult, SpoolerStatus, StartupItem, SystemUptime, WifiInfo, WifiPassword, WifiScan, WolResult } from "../types";
+import type { ArpCheck, BatteryHealth, BufferbloatResult, DiskHealth, HostsEntry, NetworkInfo, PingMonitorResult, PingResult, PostureCheck, SavedNetwork, SpeedResult, SpoolerStatus, StartupItem, SystemUptime, WifiInfo, WifiPassword, WifiScan, WolResult } from "../types";
 import { $, getCached, setCache, deduped, ui } from "./dom";
 import { appendLog } from "./console";
 import { showToast } from "./toasts";
@@ -618,6 +618,50 @@ export async function runSpeedTest(): Promise<void> {
     box.append(cardRow(t("speed.target"), r.target));
     appendLog("success", tf("speed.measured", { mbps: String(r.mbps) }));
     if (r.upload_mbps != null) appendLog("success", tf("speed.measured_up", { mbps: String(r.upload_mbps) }));
+  } catch (e) {
+    box.innerHTML = "";
+    box.append(cardRow(t("row.error"), String(e)));
+    appendLog("error", String(e));
+    showToast("error", String(e));
+  } finally {
+    hideProgress();
+  }
+}
+
+function bufferbloatGradeLabel(grade: BufferbloatResult["grade"]): string {
+  switch (grade) {
+    case "A": return t("bufferbloat.grade.A");
+    case "B": return t("bufferbloat.grade.B");
+    case "C": return t("bufferbloat.grade.C");
+    case "D": return t("bufferbloat.grade.D");
+    default: return t("bufferbloat.grade.unknown");
+  }
+}
+
+export async function runBufferbloat(): Promise<void> {
+  const box = $("#bufferbloat-out") as HTMLDivElement;
+  // Sin cache a proposito: el bufferbloat depende del trafico de este momento.
+  box.innerHTML = "";
+  box.append(spinnerEl());
+  showProgress();
+  try {
+    // Reposo + descarga sostenida + ping bajo carga: ~12 s de backend.
+    const r = await invoke<BufferbloatResult>("bufferbloat_test");
+    box.innerHTML = "";
+    box.append(cardRow(t("bufferbloat.grade"), bufferbloatGradeLabel(r.grade)));
+    if (r.baseline_avg_ms != null) box.append(cardRow(t("bufferbloat.baseline"), `${r.baseline_avg_ms} ms`));
+    if (r.loaded_avg_ms != null) box.append(cardRow(t("bufferbloat.loaded"), `${r.loaded_avg_ms} ms`));
+    if (r.increase_ms != null) {
+      const pct = r.increase_pct != null ? ` (+${r.increase_pct}%)` : "";
+      box.append(cardRow(t("bufferbloat.increase"), `${r.increase_ms} ms${pct}`));
+    }
+    if (r.load_mbps != null) box.append(cardRow(t("bufferbloat.load"), `${r.load_mbps} Mbps`));
+    box.append(cardRow(t("bufferbloat.host"), r.host));
+    appendLog("success", tf("bufferbloat.measured", { ms: r.increase_ms != null ? String(r.increase_ms) : "-", grade: r.grade }));
+    diagAdd(
+      "Bufferbloat",
+      `Grado ${r.grade} - reposo: ${r.baseline_avg_ms ?? "-"} ms - carga: ${r.loaded_avg_ms ?? "-"} ms - incremento: ${r.increase_ms ?? "-"} ms${r.increase_pct != null ? ` (+${r.increase_pct}%)` : ""} - carga aplicada: ${r.load_mbps ?? "-"} Mbps\n`,
+    );
   } catch (e) {
     box.innerHTML = "";
     box.append(cardRow(t("row.error"), String(e)));
