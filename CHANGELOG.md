@@ -23,6 +23,16 @@ actualización. Detalle por pieza en las secciones Unreleased siguientes
 ## [Unreleased]
 
 ### Nuevas funciones
+- **Escaneo de redes vecinas y recomendación de canal** (WiFi Analyzer):
+  `netsh wlan show networks mode=bssid` lista los BSSID vecinos con
+  señal/canal/banda/seguridad y recomienda el mejor canal para la banda
+  actual — en 2.4 GHz solo compiten 1/6/11 (los no solapados) y en 5 GHz
+  los no-DFS (el detector de radar interrumpe el enlace), eligiendo el de
+  menor interferencia (suma de señal de APs con |Δ| ≤ 4 canales). Con <2
+  APs en la banda o en 6 GHz devuelve "pocos datos" en vez de inventar.
+  Solo Windows (fallo honesto en macOS/Linux, mismo criterio que las
+  correcciones de postura); 10 tests nuevos (parser ES/EN multi-BSSID +
+  recomendador + códigos de nota).
 - **Test de velocidad completo**: subida, latencia y jitter junto a la
   descarga (el estándar 2025-2026 de Ookla/fast.com/Cloudflare; antes
   solo medía descarga). Latencia = promedio de 5 muestras

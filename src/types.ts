@@ -23,6 +23,8 @@ export interface SpeedResult { mbps: number; bytes_per_sec: number; target: stri
 export interface PingMonitorResult { host: string; samples: number; ok_samples: number; loss_pct: number; avg_ms: number | null; min_ms: number | null; max_ms: number | null; status: "ok" | "degraded" | "risk" | "unknown"; }
 export interface WifiInfo { connected: boolean; ssid: string | null; bssid: string | null; signal_percent: number | null; signal_dbm: number | null; channel: string | null; band: string | null; radio_type: string | null; wifi_generation: string | null; auth: string | null; security_level: string | null; tx_rate_mbps: number | null; rx_rate_mbps: number | null; }
 export interface WifiPassword { ssid: string; password: string | null; }
+export interface WifiAp { ssid: string; bssid: string; signal: number; channel: number; band: string; auth: string; }
+export interface WifiScan { aps: WifiAp[]; current_ssid: string | null; current_channel: number | null; best_channel: number | null; note: string; }
 export interface PingResult { output: string; packets_received: number | null; avg_ms: number | null; }
 export interface AppTraffic { pid: number; name: string; connections: number; remote: string; rx: number; tx: number; }
 export interface TrafficSnapshot { apps: AppTraffic[]; total_rx: number; total_tx: number; timestamp_ms: number; }

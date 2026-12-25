@@ -653,6 +653,184 @@ pub fn get_wifi_info() -> Result<WifiInfo, String> {
     }
 }
 
+// ─────────────── Escaneo de redes vecinas y canal ───────────────
+
+/// Red vecina vista en el escaneo (una entrada por BSSID: una misma red
+/// puede anunciar varios puntos de acceso en canales distintos).
+#[derive(Serialize, Clone)]
+pub struct WifiAp {
+    pub ssid: String,
+    pub bssid: String,
+    /// Calidad de señal 0-100 (netsh la reporta en %).
+    pub signal: u8,
+    pub channel: u32,
+    /// Banda calculada en el backend (neutra al idioma).
+    pub band: String,
+    /// Autenticación cruda de netsh (WPA2-Personal ···).
+    pub auth: String,
+}
+
+/// Resultado del escaneo: redes vecinas + recomendación de canal.
+#[derive(Serialize)]
+pub struct WifiScan {
+    pub aps: Vec<WifiAp>,
+    pub current_ssid: Option<String>,
+    pub current_channel: Option<u32>,
+    /// Mejor canal candidato para la banda actual; None = sin datos
+    /// suficientes o banda sin recomendación (ver `note`).
+    pub best_channel: Option<u32>,
+    /// Código de nota para el frontend: "improve" | "optimal" |
+    /// "few_aps" | "no_networks".
+    pub note: String,
+}
+
+/// Candidatos por banda: en 2.4 GHz solo 1/6/11 (los tres no solapados);
+/// en 5 GHz los canales comunes sin DFS (el detector de radar interrumpe
+/// el enlace). >180 (6 GHz) queda fuera: sin historial de congestión
+/// observable aún -> None honesto, nunca un canal inventado.
+const CHANNELS_24: [u32; 3] = [1, 6, 11];
+const CHANNELS_5: [u32; 8] = [36, 40, 44, 48, 149, 153, 157, 161];
+
+/// Escaneo `netsh wlan show networks mode=bssid`: los campos de cada
+/// BSSID vienen indentados bajo su cabecera; las etiquetas están
+/// localizadas (ES/EN). Puro; se testea con salidas capturadas.
+pub fn parse_netsh_networks(output: &str) -> Vec<WifiAp> {
+    let mut aps: Vec<WifiAp> = Vec::new();
+    let mut current_ssid = String::new();
+    for raw in output.lines() {
+        let trimmed = raw.trim();
+        let lower = trimmed.to_lowercase();
+        // Cada BSSID abre su propia entrada (los campos siguientes
+        // pertenecen al último BSSID visto).
+        if lower.starts_with("bssid") {
+            aps.push(WifiAp {
+                ssid: current_ssid.clone(),
+                bssid: after_colon(trimmed).unwrap_or("").to_string(),
+                signal: 0,
+                channel: 0,
+                band: String::new(),
+                auth: String::new(),
+            });
+            continue;
+        }
+        if lower.starts_with("ssid") {
+            current_ssid = after_colon(trimmed).unwrap_or("").to_string();
+            continue;
+        }
+        let Some(ap) = aps.last_mut() else {
+            continue;
+        };
+        if lower.starts_with("se\u{f1}al") || lower.starts_with("signal") {
+            if let Some(n) = first_number(after_colon(trimmed).unwrap_or("")) {
+                ap.signal = n.min(100) as u8;
+            }
+        } else if lower.starts_with("canal") || lower.starts_with("channel") {
+            if let Some(n) = first_number(after_colon(trimmed).unwrap_or("")) {
+                ap.channel = n;
+            }
+        } else if lower.starts_with("autenticaci") || lower.starts_with("authentication") {
+            if let Some(v) = after_colon(trimmed) {
+                ap.auth = v.to_string();
+            }
+        }
+    }
+    for ap in &mut aps {
+        ap.band = band_from_channel(ap.channel);
+    }
+    // Una entrada sin canal no sirve ni para la tabla ni para la
+    // congestión (ruido de parseo, no una red real).
+    aps.retain(|ap| ap.channel > 0);
+    aps
+}
+
+/// Mejor canal para la banda del canal actual (o la del AP más fuerte si
+/// no hay red conectada): el candidato con menor interferencia (suma de
+/// señal de los APs cuyo canal se solapa con él, |Δ| ≤ 4 canales ~ 20
+/// MHz). Menos de 2 APs en la banda => sin congestión observable => None
+/// (no se inventa una recomendación con un dato).
+pub fn recommend_channel(aps: &[WifiAp], current_channel: Option<u32>) -> Option<u32> {
+    let focus = current_channel.or_else(|| aps.iter().max_by_key(|a| a.signal).map(|a| a.channel))?;
+    let candidates: &[u32] = match focus {
+        c if c <= 14 => &CHANNELS_24,
+        c if c <= 180 => &CHANNELS_5,
+        _ => return None,
+    };
+    let band = band_from_channel(focus);
+    let band_aps: Vec<&WifiAp> = aps
+        .iter()
+        .filter(|a| band_from_channel(a.channel) == band)
+        .collect();
+    if band_aps.len() < 2 {
+        return None;
+    }
+    let mut best: Option<(u64, u32)> = None;
+    for &candidate in candidates {
+        let interference: u64 = band_aps
+            .iter()
+            .filter(|a| a.channel.abs_diff(candidate) <= 4)
+            .map(|a| u64::from(a.signal))
+            .sum();
+        // Empate: menor número de canal (1 < 6 < 11), determinista.
+        let key = (interference, candidate);
+        if best.map_or(true, |b| key < b) {
+            best = Some(key);
+        }
+    }
+    best.map(|(_, c)| c)
+}
+
+/// Código de nota del escaneo (la etiqueta ES/EN vive en el frontend).
+fn scan_note(aps_empty: bool, best: Option<u32>, current: Option<u32>) -> &'static str {
+    if aps_empty {
+        "no_networks"
+    } else if best.is_none() {
+        "few_aps"
+    } else if best == current {
+        "optimal"
+    } else {
+        "improve"
+    }
+}
+
+fn build_scan(aps: Vec<WifiAp>) -> WifiScan {
+    // Canal/SSID actual: segunda consulta `show interfaces` (misma
+    // latencia que el propio scan; sin ella no sabríamos qué banda
+    // priorizar).
+    let out = temp_path("netfix_wifi_if", "log");
+    let _ = run_capture_silent(&["netsh", "wlan", "show", "interfaces"], &out);
+    let info = parse_netsh_wifi(&read_output_file(&out));
+    let current_channel = info.channel.as_deref().and_then(|c| c.parse::<u32>().ok());
+    let current_ssid = info.ssid;
+    let best_channel = recommend_channel(&aps, current_channel);
+    let note = scan_note(aps.is_empty(), best_channel, current_channel);
+    WifiScan {
+        aps,
+        current_ssid,
+        current_channel,
+        best_channel,
+        note: note.to_string(),
+    }
+}
+
+/// Escanea las redes vecinas y recomienda el mejor canal para la banda
+/// actual. Solo Windows (netsh); macOS/Linux devuelven fallo honesto,
+/// sin mitad de camino (mismo criterio que las correcciones de postura).
+#[tauri::command]
+pub fn wifi_scan() -> Result<WifiScan, String> {
+    if RunningOs::detect() != RunningOs::Windows {
+        return Err(
+            "El escaneo de redes vecinas solo está disponible en Windows.".into(),
+        );
+    }
+    let out = temp_path("netfix_wifi_scan", "log");
+    let code = run_capture_silent(&["netsh", "wlan", "show", "networks", "mode=bssid"], &out);
+    let content = read_output_file(&out);
+    if code.is_err() {
+        return Err("netsh wlan no está disponible (¿hay adaptador Wi-Fi?).".into());
+    }
+    Ok(build_scan(parse_netsh_networks(&content)))
+}
+
 // ────────────────────────────── Tests ────
 
 #[cfg(test)]
@@ -820,5 +998,133 @@ Interface wlan0
         info = enrich_wifi_info(info);
         assert_eq!(info.wifi_generation.as_deref(), Some("Wi-Fi 7"));
         assert_eq!(info.security_level.as_deref(), Some("best"));
+    }
+
+    fn ap(signal: u8, channel: u32) -> WifiAp {
+        WifiAp {
+            ssid: "x".into(),
+            bssid: "aa:bb".into(),
+            signal,
+            channel,
+            band: band_from_channel(channel),
+            auth: String::new(),
+        }
+    }
+
+    #[test]
+    fn parse_netsh_networks_multi_bssid() {
+        let out = "\
+Interface name : Wi-Fi
+
+SSID 1 : HomeNet
+    BSSID 1             : aa:bb:cc:dd:ee:01
+        Signal             : 87%
+        Channel            : 6
+        Authentication     : WPA2-Personal
+    BSSID 2             : aa:bb:cc:dd:ee:02
+        Signal             : 44%
+        Channel            : 11
+        Authentication     : WPA2-Personal
+
+SSID 2 : CafeGuest
+    BSSID 1             : aa:bb:cc:dd:ee:03
+        Signal             : 61%
+        Channel            : 6
+        Authentication     : Open
+";
+        let aps = parse_netsh_networks(out);
+        assert_eq!(aps.len(), 3, "un BSSID por entrada, no una por SSID");
+        assert_eq!(aps[0].ssid, "HomeNet");
+        assert_eq!(aps[0].signal, 87);
+        assert_eq!(aps[0].channel, 6);
+        assert_eq!(aps[0].band, "2.4 GHz");
+        assert_eq!(aps[0].auth, "WPA2-Personal");
+        assert_eq!(aps[1].ssid, "HomeNet", "el segundo BSSID hereda el SSID");
+        assert_eq!(aps[1].channel, 11);
+        assert_eq!(aps[2].ssid, "CafeGuest");
+        assert_eq!(aps[2].auth, "Open");
+    }
+
+    #[test]
+    fn parse_netsh_networks_spanish_labels() {
+        let out = "\
+SSID 1 : MiWiFi
+    BSSID 1             : 11:22:33:44:55:66
+        Se\u{f1}al              : 92%
+        Canal              : 1
+        Autenticaci\u{f3}n      : WPA2-Personal
+";
+        let aps = parse_netsh_networks(out);
+        assert_eq!(aps.len(), 1);
+        assert_eq!(aps[0].signal, 92);
+        assert_eq!(aps[0].channel, 1);
+        assert_eq!(aps[0].auth, "WPA2-Personal");
+    }
+
+    #[test]
+    fn parse_netsh_networks_sin_canal_se_descarta() {
+        let out = "SSID 1 : Rara\n    BSSID 1             : aa:bb:cc:dd:ee:ff\n        Signal : 50%\n";
+        assert!(parse_netsh_networks(out).is_empty());
+        assert!(parse_netsh_networks("Basura sin redes").is_empty());
+    }
+
+    #[test]
+    fn recommend_channel_24_elige_canal_libre() {
+        // Ruidoso en 1 (90%) y 11 (80%); 6 casi libre (20%).
+        let aps = vec![ap(90, 1), ap(20, 6), ap(80, 11)];
+        assert_eq!(recommend_channel(&aps, Some(1)), Some(6));
+    }
+
+    #[test]
+    fn recommend_channel_solape_real_de_20mhz() {
+        // Un rival fuerte en canal 3 se solapa con 1 y 6 (|Δ| ≤ 4);
+        // 11 queda limpio.
+        let aps = vec![ap(95, 3), ap(30, 1), ap(30, 6), ap(10, 11)];
+        assert_eq!(recommend_channel(&aps, Some(1)), Some(11));
+    }
+
+    #[test]
+    fn recommend_channel_5ghz_sin_dfs() {
+        // Congestión en 36/40/44;149 tiene solo10 de señal y 157/161
+        // están limpios (|Δ| de149 a157 = 8 > 4, no solapan): empate en
+        // interferencia 0 entre157 y161 → gana el menor, 157.
+        let aps = vec![ap(80, 36), ap(70, 40), ap(60, 44), ap(10, 149), ap(20, 60)];
+        assert_eq!(recommend_channel(&aps, Some(36)), Some(157));
+    }
+
+    #[test]
+    fn recommend_channel_requiere_dos_aps_en_la_banda() {
+        // Un solo AP: no hay congestión observable que evitar.
+        let aps = vec![ap(70, 6)];
+        assert_eq!(recommend_channel(&aps, Some(6)), None);
+        // El segundo AP está en otra banda: tampoco cuenta.
+        let aps = vec![ap(70, 6), ap(90, 44)];
+        assert_eq!(recommend_channel(&aps, Some(6)), None);
+        // Sin redes: nada que recomendar (ni siquiera con canal actual).
+        assert_eq!(recommend_channel(&[], Some(6)), None);
+    }
+
+    #[test]
+    fn recommend_channel_6ghz_no_inventa() {
+        // >180 cae en 6 GHz según band_from_channel: fuera de los
+        // candidatos, None honesto.
+        let aps = vec![ap(70, 233), ap(60, 237)];
+        assert_eq!(recommend_channel(&aps, Some(233)), None);
+    }
+
+    #[test]
+    fn recommend_channel_sin_canal_actual_usa_el_ap_mas_fuerte() {
+        let aps = vec![ap(90, 1), ap(20, 6), ap(80, 11)];
+        assert_eq!(recommend_channel(&aps, None), Some(6));
+    }
+
+    #[test]
+    fn scan_note_codigos() {
+        assert_eq!(scan_note(true, None, Some(6)), "no_networks");
+        assert_eq!(scan_note(false, None, Some(6)), "few_aps");
+        assert_eq!(scan_note(false, Some(6), Some(6)), "optimal");
+        assert_eq!(scan_note(false, Some(11), Some(6)), "improve");
+        // Sin red conectada pero con recomendación: sigue siendo "improve".
+        assert_eq!(scan_note(false, Some(6), None), "improve");
     }
 }
