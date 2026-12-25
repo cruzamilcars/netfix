@@ -57,6 +57,20 @@ actualización. Detalle por pieza en las secciones Unreleased siguientes
   3 tests nuevos (conversión a ms, jitter, promedio).
 
 ### Seguridad
+- **Actualización sin verificar el canal ni el contenido (CWE-494/CWE-754/CWE-22)**:
+  `download_latest_release` guardaba en Descargas lo que el canal devolviera.
+  Ahora: (1) la URL del asset debe ser `https://` hacia `github.com` /
+  `*.githubusercontent.com` — `curl -L` aceptaba `http://`, `file://` o un
+  host ajeno si la respuesta o una red hostil redirigía; se añaden
+  `--fail --proto =https --proto-redir =https`, de modo que un 404/429 o un
+  portal cautivo ya no se firma como descarga correcta (antes `curl` salía
+  con 0 y la página de error terminaba como `*_setup.exe`); (2) el nombre
+  del asset se sanea contra separadores de ruta, `..` y reservados de
+  Windows antes de unirlo a Descargas; (3) la descarga va a un `.part` y
+  solo se renombra al archivo definitivo si la cabecera es la firma
+  esperada (`MZ` en Windows, ELF en Linux/AppImage) y tiene tamaño > 0 —
+  un timeout ya no deja un `.exe` truncado en Descargas. 3 tests nuevos
+  (allowlist de URL, nombre de archivo, magia de binario).
 - **Inyección XML en SOAP UPnP (CWE-91)**: `upnp_delete_port_mapping`
   validaba `external_port` (u16) pero inyectaba `protocol` crudo al
   cuerpo SOAP (`<NewProtocol>{protocol}</NewProtocol>`). Un mapeo con un
