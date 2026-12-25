@@ -160,6 +160,10 @@
                 <div class="empty-state"><span class="empty-state-icon" aria-hidden="true">📶</span><p class="empty-state-text" data-i18n="empty.wifi">Haz clic en "Estado Wi-Fi" para ver los datos de la red inalámbrica</p></div>
               </div>
               <div class="mt-4 border-t border-slate-800 pt-3">
+                <button id="btn-wifi-scan" class="btn-secondary" aria-label="Escanear canales" data-i18n-aria="btn.wifi_scan.aria"><span data-i18n="btn.wifi_scan">Escanear canales</span></button>
+                <div id="wifi-scan-out" class="mt-3 space-y-2"></div>
+              </div>
+              <div class="mt-4 border-t border-slate-800 pt-3">
                 <div class="flex items-center gap-2">
                   <button id="btn-wifi-pwd" class="btn-secondary" aria-label="Mostrar contraseña Wi-Fi" data-i18n-aria="btn.wifi_pwd.aria"><span data-i18n="btn.wifi_pwd">Mostrar contraseña</span></button>
                   <span class="text-[11px] leading-tight text-slate-500" data-i18n="wifi.pwd.hint">Requiere admin en Windows; llavero en macOS; nmcli en Linux</span>

@@ -3,7 +3,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { debounce } from "../utils/async";
 import { isLocalHost } from "../utils/net";
 import { t, tf } from "../i18n";
-import type { ArpCheck, BatteryHealth, DiskHealth, HostsEntry, NetworkInfo, PingMonitorResult, PingResult, PostureCheck, SavedNetwork, SpeedResult, SpoolerStatus, StartupItem, SystemUptime, WifiInfo, WifiPassword, WolResult } from "../types";
+import { htmlEscape } from "../utils/format";
+import type { ArpCheck, BatteryHealth, DiskHealth, HostsEntry, NetworkInfo, PingMonitorResult, PingResult, PostureCheck, SavedNetwork, SpeedResult, SpoolerStatus, StartupItem, SystemUptime, WifiInfo, WifiPassword, WifiScan, WolResult } from "../types";
 import { $, getCached, setCache, deduped, ui } from "./dom";
 import { appendLog } from "./console";
 import { showToast } from "./toasts";
@@ -625,6 +626,67 @@ export async function runSpeedTest(): Promise<void> {
   } finally {
     hideProgress();
   }
+}
+
+// ───────────────── Escaneo de canales Wi-Fi ─────────────────
+
+export async function showWifiScan(): Promise<void> {
+  const box = $("#wifi-scan-out") as HTMLDivElement;
+  // Sin cache a proposito: la congestion del vecindario cambia cada hora.
+  box.innerHTML = "";
+  box.append(spinnerEl());
+  showProgress();
+  try {
+    const scan = await deduped("wifi_scan", () => invoke<WifiScan>("wifi_scan"));
+    renderWifiScan(box, scan);
+    appendLog("success", tf("wifi.scan.logged", { n: String(scan.aps.length) }));
+  } catch (e) {
+    box.innerHTML = "";
+    box.append(cardRow(t("row.error"), String(e)));
+    appendLog("error", String(e));
+  } finally {
+    hideProgress();
+  }
+}
+
+function renderWifiScan(box: HTMLDivElement, scan: WifiScan): void {
+  box.innerHTML = "";
+  // La recomendacion es la respuesta a "en que canal pongo el router?".
+  const recommendation =
+    scan.note === "improve" && scan.best_channel != null
+      ? tf("wifi.scan.channel_val", { channel: String(scan.best_channel) })
+      : scan.note === "optimal"
+        ? t("wifi.scan.optimal")
+        : scan.note === "few_aps"
+          ? t("wifi.scan.few")
+          : t("wifi.scan.none");
+  box.append(cardRow(t("wifi.scan.recommend"), recommendation));
+  if (scan.current_channel != null) {
+    box.append(cardRow(t("row.channel"), String(scan.current_channel)));
+  }
+  if (scan.aps.length === 0) return;
+
+  let html = `<table class="w-full text-sm"><thead><tr>
+    <th class="text-left pb-2">${t("wifi.scan.th_ssid")}</th>
+    <th class="text-left pb-2">${t("wifi.scan.th_channel")}</th>
+    <th class="text-right pb-2">${t("wifi.scan.th_signal")}</th>
+  </tr></thead><tbody>`;
+  for (const ap of scan.aps) {
+    const isCurrent = scan.current_ssid != null && ap.ssid === scan.current_ssid;
+    html += `<tr class="border-t border-white/5">
+      <td class="py-1.5">${htmlEscape(ap.ssid || t("wifi.scan.hidden"))}${isCurrent ? " *" : ""}</td>
+      <td class="py-1.5 font-mono text-xs">${ap.channel} · ${htmlEscape(ap.band)}</td>
+      <td class="py-1.5 text-right font-mono text-xs">${ap.signal}%</td>
+    </tr>`;
+  }
+  html += "</tbody></table>";
+  const table = document.createElement("div");
+  table.innerHTML = html;
+  box.append(table);
+  diagAdd(
+    "Wi-Fi scan",
+    `${scan.aps.length} APs · ${t("row.channel")} actual: ${scan.current_channel ?? "-"} · ${recommendation}`,
+  );
 }
 
 export async function showSavedWifiNetworks(): Promise<void> {

@@ -18,7 +18,7 @@ import { TAB_ORDER, switchTab } from "./ui/tabs";
 import { askConfirm, closeModal, closeShortcuts } from "./ui/modal";
 import { run } from "./ui/actions";
 import {
-  doPing, doPingMonitor, doTrace, doNslookup, exportDiagReport, runSpeedTest, sendWol, showArpWatch, showBatteryHealth, showDiskHealth, showHostsAudit, showNetInfo, showSavedWifiNetworks, showSecurityPosture, showSpoolerStatus, showStartupItems, showSystemUptime, showWifiInfo, showWifiPassword,
+  doPing, doPingMonitor, doTrace, doNslookup, exportDiagReport, runSpeedTest, sendWol, showArpWatch, showBatteryHealth, showDiskHealth, showHostsAudit, showNetInfo, showSavedWifiNetworks, showSecurityPosture, showSpoolerStatus, showStartupItems, showSystemUptime, showWifiInfo, showWifiPassword, showWifiScan,
 } from "./ui/diag";
 import { renderMonitor, startMonitor, stopMonitor } from "./ui/monitor";
 import { flushDnsCache, loadBrowsers, renderHistoryList, exportHistoryCsv, showDnsCache } from "./ui/history";
@@ -156,6 +156,7 @@ $("#btn-copy-log").addEventListener("click", () => void copyConsole());
 // Diagnóstico
 $("#btn-netinfo").addEventListener("click", () => void showNetInfo());
 $("#btn-wifi").addEventListener("click", () => void showWifiInfo());
+$("#btn-wifi-scan").addEventListener("click", () => void showWifiScan());
 $("#btn-wifi-pwd").addEventListener("click", () => void showWifiPassword());
 $("#btn-ping").addEventListener("click", () => void doPing());
 $("#btn-ping-monitor").addEventListener("click", () => void doPingMonitor());
