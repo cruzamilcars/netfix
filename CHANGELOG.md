@@ -57,6 +57,18 @@ actualización. Detalle por pieza en las secciones Unreleased siguientes
   3 tests nuevos (conversión a ms, jitter, promedio).
 
 ### Seguridad
+- **CSP de la ventana con tres directives abiertas (CWE-693/CWE-1021)**:
+  la política era `default-src 'self'; connect-src …; style-src …; img-src …`
+  y `base-uri`, `form-action` y `object-src` **no heredan de `default-src`**
+  en CSP2 — quedaban en el valor por defecto (abierto) pese al
+  `default-src 'self'`. Un `<base>` inyectado reescribía todas las URLs
+  relativas del documento (robo de scripts/recursos) y un `<form>`
+  inyectado podía exfiltrar datos a un dominio externo. Ahora:
+  `base-uri 'none'` (la app no usa `<base>`), `form-action 'self'`
+  (sin `<form>` nativos; los flujos van por JS/Tauri) y `object-src 'none'`
+  (más estricto que el `'self'` heredado; sin plugins). Test nuevo
+  (`src/csp.test.ts`) que falla con la política anterior y verifica además
+  que las protecciones base siguen presentes y sin fuentes comodín.
 - **Actualización sin verificar el canal ni el contenido (CWE-494/CWE-754/CWE-22)**:
   `download_latest_release` guardaba en Descargas lo que el canal devolviera.
   Ahora: (1) la URL del asset debe ser `https://` hacia `github.com` /
