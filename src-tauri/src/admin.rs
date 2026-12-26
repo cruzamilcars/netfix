@@ -4,7 +4,7 @@ use serde::Serialize;
 use tauri::AppHandle;
 
 use crate::i18n::tr;
-use crate::net_ops::{log, spawn_capture, read_output_file, run_capture_silent, temp_path};
+use crate::net_ops::{log, ps_quote, spawn_capture, read_output_file, run_capture_silent, temp_path};
 
 /// ¿El proceso actual tiene privilegios de administrador/root?
 #[tauri::command]
@@ -36,12 +36,12 @@ pub fn relaunch_as_admin(app: AppHandle) -> Result<(), String> {
             "$ErrorActionPreference = 'Stop'\r\n\
              Start-Sleep -Milliseconds 800\r\n\
              try {{\r\n\
-             \x20 Start-Process -FilePath '{}' -Verb RunAs | Out-Null\r\n\
+             \x20 Start-Process -FilePath {} -Verb RunAs | Out-Null\r\n\
              \x20 exit 0\r\n\
              }} catch {{\r\n\
              \x20 exit 1\r\n\
              }}\r\n",
-            exe.display()
+            ps_quote(&exe.display().to_string())
         );
         let ps = temp_path("netfix_relaunch", "ps1");
         let mut bytes: Vec<u8> = vec![0xFF, 0xFE];
