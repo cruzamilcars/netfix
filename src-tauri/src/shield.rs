@@ -4,7 +4,7 @@ use serde::Serialize;
 use tauri::AppHandle;
 
 use crate::i18n::tr;
-use crate::net_ops::{log, read_output_file, run_capture_silent, temp_path, RunningOs};
+use crate::net_ops::{log, ps_quote, read_output_file, run_capture_silent, temp_path, RunningOs};
 
 // ────────────────────────────── Modelos ────
 
@@ -358,8 +358,10 @@ fn apply_doh_windows(app: &AppHandle, server: &str, template: &str) -> String {
         return msg.to_string();
     }
     let ps = format!(
-        "Set-DnsClientDohServerAddress -ServerAddress {server} -DohTemplate '{template}' \
-         -AllowFallbackToUdp $false -AutoUpgrade $true"
+        "Set-DnsClientDohServerAddress -ServerAddress {} -DohTemplate {} \
+         -AllowFallbackToUdp $false -AutoUpgrade $true",
+        ps_quote(server),
+        ps_quote(template)
     );
     let out = temp_path("netfix_dns_doh", "log");
     match run_capture_silent(&["powershell", "-NoProfile", "-Command", &ps].as_slice(), &out) {

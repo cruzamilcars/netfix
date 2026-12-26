@@ -387,6 +387,74 @@ pub(crate) fn run_capture_silent(parts: &[&str], out_file: &Path) -> Result<i32,
 }
 
 // ────────────────────────────────────────────── Elevación de privilegios ────
+//
+// Los tres canales de elevación ejecutan la línea como administrador: si un
+// argumento llega sin comillar, cmd/PowerShell/shell lo interpretan como
+// sintaxis propia. De aquí sale el mismo escape que usan las tres rutas.
+
+/// Argumento para un fichero .cmd de Windows.
+///
+/// Sin comillas los espacios parten el argumento (perfil real
+/// `C:\Users\John Smith\...` rompe cualquier elevación con ruta temporal) y
+/// los metacaracteres de cmd (`&`, `|`, `<`, `>`, `^`) se ejecutan como
+/// comandos **elevados** tras el UAC. `%` se duplica porque en un .cmd
+/// `%%` es el `%` literal (si no, cmd lo expande como variable de entorno).
+pub(crate) fn cmd_quote(arg: &str) -> String {
+    format!("\"{}\"", arg.replace('%', "%%").replace('"', "\\\""))
+}
+
+/// Línea única de un .cmd: comando comillado + redirección de salida.
+pub(crate) fn elevated_cmd_line(parts: &[String], out: &Path) -> String {
+    let cmd = parts
+        .iter()
+        .map(|p| cmd_quote(p))
+        .collect::<Vec<_>>()
+        .join(" ");
+    format!("@{cmd} > {} 2>&1", cmd_quote(&out.display().to_string()))
+}
+
+/// Argumento entre comillas simples de PowerShell: `'` se duplica, que es
+/// el único escape que PowerShell reconoce dentro de un literal `'...'`.
+pub(crate) fn ps_quote(value: &str) -> String {
+    format!("'{}'", value.replace('\'', "''"))
+}
+
+/// Script que relanza un .cmd vía UAC con las rutas ancladas como literales.
+fn elevated_ps_script(batch: &Path, out: &Path) -> String {
+    format!(
+        "$ErrorActionPreference = 'Stop'\r\n\
+         try {{\r\n\
+         \x20 $p = Start-Process -FilePath {} -Verb RunAs -Wait -PassThru -WindowStyle Hidden\r\n\
+         \x20 exit $p.ExitCode\r\n\
+         }} catch {{\r\n\
+         \x20 ('ERROR: ' + $_.Exception.Message) | Out-File -FilePath {} -Encoding utf8 -Append\r\n\
+         \x20 exit 1\r\n\
+         }}\r\n",
+        ps_quote(&batch.display().to_string()),
+        ps_quote(&out.display().to_string()),
+    )
+}
+
+/// Argumento anclado al shell de AppleScript: comillas simples alrededor y
+/// `'` escapado como `'\''` (cierra, escape literal, reabre) — el único
+/// escape que el shell no vuelve a interpretar. Así `$()`, backticks, `;`,
+/// `&` y espacios quedan inertes aunque el comando corra como administrador.
+pub(crate) fn sh_quote(arg: &str) -> String {
+    format!("'{}'", arg.replace('\'', "'\\''"))
+}
+
+/// `do shell script ... with administrator privileges` con cada argumento
+/// anclado al shell y el conjunto escapado para el literal de AppleScript
+/// (comillas dobles y barras invertidas, en ese orden).
+pub(crate) fn macos_elevated_script(parts: &[String]) -> String {
+    let inner = parts
+        .iter()
+        .map(|p| sh_quote(p))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let escaped = inner.replace('\\', "\\\\").replace('"', "\\\"");
+    format!("do shell script \"{escaped}\" with administrator privileges")
+}
 
 /// Windows: escribe un .cmd temporal y lo lanza elevado vía UAC
 /// (Start-Process -Verb RunAs) mediante PowerShell con -File.
@@ -406,29 +474,11 @@ pub(crate) fn run_windows_elevated(
     let ps_file = temp_path("netfix_elev", "ps1");
 
     let mut f = File::create(&batch).map_err(|e| e.to_string())?;
-    writeln!(
-        f,
-        "@{} {} > \"{}\" 2>&1",
-        parts[0],
-        parts[1..].join(" "),
-        out_file.display()
-    )
-    .map_err(|e| e.to_string())?;
+    writeln!(f, "{}", elevated_cmd_line(parts, out_file)).map_err(|e| e.to_string())?;
     writeln!(f, "@exit /b %errorlevel%").map_err(|e| e.to_string())?;
     drop(f);
 
-    let script = format!(
-        "$ErrorActionPreference = 'Stop'\r\n\
-         try {{\r\n\
-         \x20 $p = Start-Process -FilePath '{batch}' -Verb RunAs -Wait -PassThru -WindowStyle Hidden\r\n\
-         \x20 exit $p.ExitCode\r\n\
-         }} catch {{\r\n\
-         \x20 ('ERROR: ' + $_.Exception.Message) | Out-File -FilePath '{out}' -Encoding utf8 -Append\r\n\
-         \x20 exit 1\r\n\
-         }}\r\n",
-        batch = batch.display(),
-        out = out_file.display()
-    );
+    let script = elevated_ps_script(&batch, out_file);
 
     // Guardar el script como UTF-16LE con BOM para que PowerShell 5.1 lo lea bien.
     let mut bytes: Vec<u8> = vec![0xFF, 0xFE];
@@ -477,19 +527,7 @@ fn run_macos_elevated(
         "Se solicitará la contraseña de administrador en el diálogo del sistema.",
     );
 
-    let shell = parts
-        .iter()
-        .map(|p| {
-            if p.contains(' ') || p.contains('"') || p.contains('\\') {
-                format!("\"{}\"", p.replace('\\', "\\\\").replace('"', "\\\""))
-            } else {
-                p.clone()
-            }
-        })
-        .collect::<Vec<_>>()
-        .join(" ");
-
-    let script = format!("do shell script \"{shell}\" with administrator privileges");
+    let script = macos_elevated_script(parts);
     let mut full: Vec<String> = vec![String::from("osascript")];
     full.push(String::from("-e"));
     full.push(script);
@@ -802,5 +840,108 @@ mod tests {
             utf16.extend_from_slice(&unit.to_le_bytes());
         }
         assert_eq!(decode_console_output(&utf16), "Hola ñ");
+    }
+
+    #[test]
+    fn cmd_quote_ancla_espacios_y_neutraliza_metacaracteres() {
+        assert_eq!(
+            cmd_quote("C:\\Users\\John Smith\\fix.ps1"),
+            "\"C:\\Users\\John Smith\\fix.ps1\""
+        );
+        // `&` queda dentro de comillas: cmd no lo interpreta como separador.
+        assert_eq!(cmd_quote("x&echo pwned"), "\"x&echo pwned\"");
+        // En un .cmd, %% es el % literal (si no, cmd expande la variable).
+        assert_eq!(cmd_quote("%PATH%"), "\"%%PATH%%\"");
+        assert_eq!(cmd_quote("say \"hi\""), "\"say \\\"hi\\\"\"");
+    }
+
+    #[test]
+    fn elevated_cmd_line_comilla_comando_y_redireccion() {
+        let parts: Vec<String> = ["powershell", "-Command", "Write-Output 'A&B'"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        let line = elevated_cmd_line(&parts, Path::new("C:\\Users\\John Smith\\out.log"));
+        assert_eq!(
+            line,
+            "@\"powershell\" \"-Command\" \"Write-Output 'A&B'\" \
+             > \"C:\\Users\\John Smith\\out.log\" 2>&1"
+        );
+    }
+
+    #[test]
+    fn ps_quote_duplica_comillas_simples() {
+        assert_eq!(
+            ps_quote("C:\\Users\\O'Brien\\fix.ps1"),
+            "'C:\\Users\\O''Brien\\fix.ps1'"
+        );
+        assert_eq!(ps_quote("1.1.1.1"), "'1.1.1.1'");
+    }
+
+    #[test]
+    fn macos_elevated_script_ancla_todo_al_shell() {
+        // Anclados por comillas simples: $() y backticks no se evaluan,
+        // aunque el comando corra con privilegios de administrador.
+        let script = macos_elevated_script(&["ifconfig".into(), "$(reboot)".into()]);
+        assert!(
+            script.contains("'$(reboot)'"),
+            "el argumento debe ir anclado: {script}"
+        );
+        assert!(
+            !script.contains("$(reboot)\""),
+            "no debe quedar $() fuera de comillas: {script}"
+        );
+        assert!(script.starts_with("do shell script \""));
+        assert!(script.ends_with("\" with administrator privileges"));
+
+        // Comilla simple -> '\'' -> escapada tambien para el literal de
+        // AppleScript (barra invertida doble).
+        let quoted = macos_elevated_script(&["echo".into(), "it's".into()]);
+        assert!(
+            quoted.contains("'echo' 'it'\\\\''s'"),
+            "comilla simple escapada para AppleScript: {quoted}"
+        );
+
+        // Espacios y comillas dobles del argumento viajan literales.
+        let spaced = macos_elevated_script(&["echo".into(), "a b\"c".into()]);
+        assert!(spaced.contains("'a b\\\"c'"), "script: {spaced}");
+    }
+
+    /// Ejecuta de verdad la línea que escribe run_windows_elevated: la
+    /// ruta con espacios (perfil `John Smith`) la rompía y el `&` de un
+    /// argumento se ejecutaba como comando elevado.
+    #[cfg(windows)]
+    #[test]
+    fn elevated_cmd_line_se_ejecuta_con_espacios_sin_inyectar() {
+        let dir = env::temp_dir().join("netfix elev test");
+        fs::create_dir_all(&dir).unwrap();
+        let out = dir.join("out log.txt");
+        let _ = fs::remove_file(&out);
+
+        let parts: Vec<String> = ["powershell", "-NoProfile", "-Command", "Write-Output 'A&B'"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        let line = elevated_cmd_line(&parts, &out);
+        let bat = dir.join("linea.cmd");
+        fs::write(&bat, format!("{line}\r\n")).unwrap();
+
+        let status = Command::new("cmd")
+            .args(["/C", &bat.display().to_string()])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .expect("no se pudo ejecutar cmd /C");
+        assert!(status.success(), "el .cmd debia ejecutarse: {line}");
+
+        let got = fs::read_to_string(&out).unwrap_or_default();
+        assert!(
+            got.contains("A&B"),
+            "el & debia llegar literal a powershell, salida: {got:?} (line: {line})"
+        );
+        assert!(
+            !got.to_uppercase().contains("INJECTED"),
+            "no debe haber inyeccion: {got:?}"
+        );
     }
 }

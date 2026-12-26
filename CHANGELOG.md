@@ -57,6 +57,23 @@ actualización. Detalle por pieza en las secciones Unreleased siguientes
   3 tests nuevos (conversión a ms, jitter, promedio).
 
 ### Seguridad
+- **Comandos elevados sin comillar (CWE-78/CWE-77)**: los tres canales de
+  elevación construían la línea de comando sin anclar los argumentos. En
+  Windows, `run_windows_elevated` escribía el `.cmd` como
+  `@powershell … -File C:\Users\John Smith\…`: cualquier perfil con
+  espacios rompía las correcciones de postura, el borrado HKLM de
+  arranque y los pasos de red elevados, y un `&`/`|` en un argumento (p.
+  ej. el nombre de una entrada de arranque) se ejecutaba como comando
+  **elevado** tras el UAC; la ruta del `.cmd` iba sin escapar dentro de
+  comillas simples de PowerShell (un `'` en la ruta rompía el script de
+  relanzamiento). En macOS, `do shell script` solo comillaba si había
+  espacios y **nunca** escapaba `$()`, backticks, `;` o `&` → inyección en
+  el shell de administrador. Ahora: `cmd_quote` (comillas dobles +
+  `%`→`%%` literal en `.cmd`), `ps_quote` (`'`→`''` para PowerShell,
+  también en el relanzamiento elevado y la plantilla DoH) y `sh_quote` (comillas
+  simples `'\''` + escape del literal de AppleScript) en los tres
+  canales. 5 tests nuevos, incluido uno que **ejecuta** la línea generada
+  con ruta con espacios y `&` (falla sin el comillado).
 - **CSP de la ventana con tres directives abiertas (CWE-693/CWE-1021)**:
   la política era `default-src 'self'; connect-src …; style-src …; img-src …`
   y `base-uri`, `form-action` y `object-src` **no heredan de `default-src`**
