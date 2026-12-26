@@ -18,6 +18,15 @@ describe("CSP de la ventana (tauri.conf.json)", () => {
     // object/embed heredan 'self' de default-src; 'none' es mas estricto
     // y la app no usa plugins.
     expect(csp).toContain("object-src 'none'");
+    // frame-ancestors no tiene fallback: sin declararla, cualquier origen
+    // puede embeber la ventana en un <iframe> (clickjacking, CWE-1021) si
+    // su origen es alcanzable desde el navegador (p. ej. la ventana
+    // navega a una pagina remota que iframkea http://ipc.localhost).
+    // 'none' porque el contenido de NetFix siempre es top-level. Aplica
+    // porque Tauri entrega el CSP por header HTTP (tauri 2.13
+    // src/protocol/tauri.rs -> builder.header("Content-Security-Policy")),
+    // no por <meta>: los navegadores ignoran frame-ancestors en meta.
+    expect(csp).toContain("frame-ancestors 'none'");
   });
 
   it("conserva las protecciones existentes sin fuentes comodin", () => {
