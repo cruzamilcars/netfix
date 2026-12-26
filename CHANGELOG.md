@@ -57,6 +57,20 @@ actualización. Detalle por pieza en las secciones Unreleased siguientes
   3 tests nuevos (conversión a ms, jitter, promedio).
 
 ### Seguridad
+- **CSP sin `frame-ancestors` (CWE-1021, clickjacking)**: la ventana ya
+  declaraba `base-uri`, `form-action` y `object-src` (#36) pero no
+  `frame-ancestors`, la única familia que quedaba abierta: sin ella
+  cualquier origen puede embeber la ventana en un `<iframe>` si su origen
+  es alcanzable desde el navegador (p. ej. la ventana navega a una página
+  remota que iframkea `http://ipc.localhost`) → clickjacking de las
+  acciones elevadas de la app (capa invisible encima de un botón). Ahora
+  `frame-ancestors 'none'` en `app.security.csp` — correcto porque el
+  contenido de NetFix siempre es top-level. Detalle que decide si
+  funciona: Tauri 2.13 entrega el CSP como **HTTP header**
+  (`src/protocol/tauri.rs` → `builder.header("Content-Security-Policy", csp)`),
+  no como `<meta>`, y los navegadores ignoran `frame-ancestors` en meta
+  por spec. Aserción añadida al test existente `src/csp.test.ts` (patrón
+  del repo); rojo verificado retirando la directiva.
 - **Comandos elevados sin comillar (CWE-78/CWE-77)**: los tres canales de
   elevación construían la línea de comando sin anclar los argumentos. En
   Windows, `run_windows_elevated` escribía el `.cmd` como
