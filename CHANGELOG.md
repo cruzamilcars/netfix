@@ -57,6 +57,21 @@ actualización. Detalle por pieza en las secciones Unreleased siguientes
   3 tests nuevos (conversión a ms, jitter, promedio).
 
 ### Seguridad
+- **SOAP TR-064 roto y con credenciales en %TEMP% (CWE-459, argv expuesto)**:
+  `soap_action` escribía el envelope SOAP a un archivo temp y lo enviaba con
+  `curl -d <ruta>` **sin el prefijo `@`** — curl trataba la ruta como body
+  literal, así que el XML real nunca llegaba al router (toda acción de
+  administración fallaba en silencio) y la función era inoperante. Ahora
+  `--data-binary @<archivo>`: el envelope viaja de verdad y **el secreto no
+  va en argv** del proceso (una WiFi key nueva o el hash de sesión en los
+  argumentos de `curl.exe` serían legibles por cualquier proceso del mismo
+  usuario desde el Task Manager). Además el archivo `netfix_tr64_body_*.xml`
+  con el `SessionID` **nunca se borraba** y quedaba indefinidamente en
+  `%TEMP%` (CWE-459): ahora se elimina siempre, incluso si curl falla.
+  Test e2e con mock HTTP local: el body que llega al servidor es el envelope
+  completo (rojo verificado: con el bug el mock recibía la ruta) y no queda
+  ningún `netfix_tr64_body*` tras el request; `build_soap_envelope` extraído
+  como función pura testeable.
 - **CSP sin `frame-ancestors` (CWE-1021, clickjacking)**: la ventana ya
   declaraba `base-uri`, `form-action` y `object-src` (#36) pero no
   `frame-ancestors`, la única familia que quedaba abierta: sin ella

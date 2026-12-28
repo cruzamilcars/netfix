@@ -222,37 +222,60 @@ impl Tr064Session {
 
     fn soap_action(&self, control_url: &str, action: &str, body: &str) -> Result<String, String> {
         let url = format!("http://{}:{}{control_url}", self.gateway, FRITZ_PORT);
-        let soap_body = format!(
-            r#"<?xml version="1.0"?>
+        soap_post(&url, action, body, &self.session_id)
+    }
+}
+
+/// Envelope SOAP TR-064: envuelve el cuerpo interior con el action y el
+/// session ID. Funcion pura: el wire format se testea sin router.
+fn build_soap_envelope(action: &str, inner: &str, session_id: &str) -> String {
+    format!(
+        r#"<?xml version="1.0"?>
 <s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">
   <s:Body>
     <u:{action} xmlns:u="urn:schemas-upnp-org:service:WLANConfiguration:1">
-      {body}
-      <NewSessionID>{}</NewSessionID>
+      {inner}
+      <NewSessionID>{session_id}</NewSessionID>
     </u:{action}>
   </s:Body>
-</s:Envelope>"#,
-            self.session_id
-        );
-        let body_file = temp_path("netfix_tr64_body", "xml");
-        std::fs::write(&body_file, &soap_body).map_err(|e| e.to_string())?;
+</s:Envelope>"#
+    )
+}
 
-        let out = temp_path("netfix_tr64_soap", "log");
-        let code = run_capture_silent(&[
-            "curl", "-s", "-m", "10",
-            "-H", "Content-Type: text/xml; charset=\"utf-8\"",
-            "-H", &format!("SOAPAction: \"urn:schemas-upnp-org:service:WLANConfiguration:1#{action}\""),
-            "-d", &body_file.display().to_string(),
-            &url,
-        ].as_slice(), &out);
+/// POST SOAP por curl. El body viaja por ARCHIVO TEMP (`--data-binary @file`),
+/// nunca por argv del proceso: la WiFi key nueva y el hash de sesion serian
+/// visibles en la lista de procesos para cualquier proceso del mismo usuario
+/// (CWE-214). El archivo se borra SIEMPRE, incluso si curl falla: el XML con
+/// el SessionID (y la clave nueva al cambiarla) no puede quedar en %TEMP%
+/// (CWE-459, cleanup incompleto).
+///
+/// Bug corregido aqui: antes era `curl -d <ruta>` SIN el prefijo `@`, de modo
+/// que curl enviaba LA RUTA como body literal — el envelope SOAP real nunca
+/// llegaba al router y toda accion de administracion fallaba (o peor, el
+/// router respondia un error parseado como vacio).
+fn soap_post(url: &str, action: &str, inner: &str, session_id: &str) -> Result<String, String> {
+    let soap_body = build_soap_envelope(action, inner, session_id);
+    let body_file = temp_path("netfix_tr64_body", "xml");
+    std::fs::write(&body_file, &soap_body).map_err(|e| e.to_string())?;
 
-        let exit = code.unwrap_or(1);
-        let body_result = read_output_file(&out);
-        if exit != 0 {
-            eprintln!("[TR-064] SOAP {action}: curl exit={exit}");
-        }
-        Ok(body_result)
+    let out = temp_path("netfix_tr64_soap", "log");
+    let code = run_capture_silent(&[
+        "curl", "-s", "-m", "10",
+        "-H", "Content-Type: text/xml; charset=\"utf-8\"",
+        "-H", &format!("SOAPAction: \"urn:schemas-upnp-org:service:WLANConfiguration:1#{action}\""),
+        "--data-binary", &format!("@{}", body_file.display()),
+        url,
+    ].as_slice(), &out);
+
+    // El XML con credenciales de sesion no persiste mas alla del request.
+    let _ = std::fs::remove_file(&body_file);
+
+    let exit = code.unwrap_or(1);
+    let body_result = read_output_file(&out);
+    if exit != 0 {
+        eprintln!("[TR-064] SOAP {action}: curl exit={exit}");
     }
+    Ok(body_result)
 }
 
 // ────────────────────────────── XML Helpers ────
@@ -651,5 +674,110 @@ Adaptador de LAN inal\u{e1}mbrica Wi-Fi:\r
         let digest = md5::compute(input.as_bytes());
         let hex = format!("{:x}", digest);
         assert_eq!(hex.len(), 32);
+    }
+
+    #[test]
+    fn soap_envelope_wire_format() {
+        let envelope = build_soap_envelope("GetInfo", "<NewX>1</NewX>", "sid-1234");
+        assert!(envelope.starts_with("<?xml version=\"1.0\"?>"));
+        assert!(envelope.contains("<u:GetInfo xmlns:u=\"urn:schemas-upnp-org:service:WLANConfiguration:1\">"));
+        assert!(envelope.contains("<NewX>1</NewX>"));
+        assert!(envelope.contains("<NewSessionID>sid-1234</NewSessionID>"));
+        assert!(envelope.contains("</u:GetInfo>"));
+        assert!(envelope.contains("</s:Envelope>"));
+    }
+
+    /// SOAP end-to-end contra un mock HTTP local: el body que LLEGA al
+    /// servidor es el envelope XML completo (no la ruta del archivo temp,
+    /// que es lo que curl enviaba con `-d <ruta>` sin `@`), y el archivo
+    /// temp con el SessionID no sobrevive al request.
+    #[test]
+    fn soap_post_delivers_envelope_and_cleans_up() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+
+        // Partir limpio: un run anterior (o una ejecucion con el bug) pudo
+        // dejar residuos netfix_tr64_body* en %TEMP%; la asercion de cleanup
+        // mide los que ESTE request deje, no el historial del disco.
+        for entry in std::fs::read_dir(std::env::temp_dir()).expect("temp dir").flatten() {
+            if entry.file_name().to_string_lossy().starts_with("netfix_tr64_body") {
+                let _ = std::fs::remove_file(entry.path());
+            }
+        }
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind mock");
+        let addr = listener.local_addr().expect("addr");
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("accept");
+            let mut buf = [0u8; 8192];
+            let mut request = Vec::new();
+            loop {
+                let n = stream.read(&mut buf).expect("read");
+                if n == 0 {
+                    break;
+                }
+                request.extend_from_slice(&buf[..n]);
+                if let Some(pos) = find_headers_end(&request) {
+                    let clen = content_length(&request, pos);
+                    if request.len() >= pos + 4 + clen {
+                        break;
+                    }
+                }
+            }
+            let body = b"<?xml version=\"1.0\"?><s:Envelope><mock/></s:Envelope>";
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: text/xml\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            stream.write_all(response.as_bytes()).expect("write head");
+            stream.write_all(body).expect("write body");
+            request
+        });
+
+        let url = format!("http://{addr}/upnp/control/wlanconfig1");
+        let result = soap_post(&url, "GetInfo", "<NewX>7</NewX>", "sid-abc-999").expect("soap_post ok");
+        assert!(result.contains("<mock/>"), "respuesta del mock no leida: {result}");
+
+        let request = server.join().expect("mock thread");
+        let request_str = String::from_utf8_lossy(&request);
+        assert!(
+            request_str.contains("SOAPAction: \"urn:schemas-upnp-org:service:WLANConfiguration:1#GetInfo\""),
+            "SOAPAction header ausente: {request_str}"
+        );
+        // El fix: `-d <ruta>` enviaba la RUTA; con --data-binary @file llega el XML.
+        assert!(
+            request_str.contains("<u:GetInfo xmlns:u=\"urn:schemas-upnp-org:service:WLANConfiguration:1\">"),
+            "el envelope SOAP real no llego al servidor (curl mando la ruta?): {request_str}"
+        );
+        assert!(request_str.contains("<NewX>7</NewX>"), "inner body ausente: {request_str}");
+        assert!(
+            request_str.contains("<NewSessionID>sid-abc-999</NewSessionID>"),
+            "session id ausente: {request_str}"
+        );
+
+        // Cleanup: ningun netfix_tr64_body*.xml debe sobrevivir al request.
+        let leftovers: Vec<_> = std::fs::read_dir(std::env::temp_dir())
+            .expect("temp dir")
+            .filter_map(|e| e.ok())
+            .filter(|e| e.file_name().to_string_lossy().starts_with("netfix_tr64_body"))
+            .collect();
+        assert!(
+            leftovers.is_empty(),
+            "body temp con SessionID sin borrar: {:?}",
+            leftovers.iter().map(|e| e.file_name()).collect::<Vec<_>>()
+        );
+    }
+
+    fn find_headers_end(request: &[u8]) -> Option<usize> {
+        request.windows(4).position(|w| w == b"\r\n\r\n")
+    }
+
+    fn content_length(request: &[u8], headers_end: usize) -> usize {
+        let headers = String::from_utf8_lossy(&request[..headers_end]).to_lowercase();
+        headers
+            .lines()
+            .find_map(|l| l.strip_prefix("content-length:"))
+            .and_then(|v| v.trim().parse().ok())
+            .unwrap_or(0)
     }
 }
