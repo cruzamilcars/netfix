@@ -22,12 +22,16 @@ vi.hoisted(() => {
 <div id="os-chip"></div>
 <div id="speed-out"></div>
 <div id="bufferbloat-out"></div>
+<input id="in-trace-host" value="example.com" />
+<button id="btn-trace"></button>
+<input id="in-nslookup-host" value="example.com" />
+<button id="btn-nslookup"></button>
 <button id="btn-export-diag" disabled></button>
 `;
 });
 vi.mock("@tauri-apps/api/core", () => ({ invoke: invokeMock }));
 
-import { runBufferbloat, runSpeedTest } from "./diag";
+import { doNslookup, doTrace, runBufferbloat, runSpeedTest } from "./diag";
 import { ui } from "./dom";
 
 beforeEach(() => {
@@ -86,5 +90,52 @@ describe("Informe de diagnostico: speed y bufferbloat", () => {
     expect(report).toContain("12");
     const btn = document.querySelector("#btn-export-diag") as HTMLButtonElement;
     expect(btn.disabled).toBe(false);
+  });
+
+  it("doTrace alimenta el informe con la ruta completa", async () => {
+    vi.useFakeTimers();
+    try {
+      invokeMock.mockImplementation(async (cmd: string) => {
+        if (cmd === "trace_route") {
+          return "  1     1 ms  192.168.1.1\n  2    12 ms  10.0.0.1\n  3    20 ms  93.184.216.34";
+        }
+        throw new Error(`comando inesperado: ${cmd}`);
+      });
+
+      const p = doTrace();
+      await vi.advanceTimersByTimeAsync(300); // dispara el debounce (300 ms)
+      await p;
+
+      const report = ui.diagReportLines.join("\n");
+      expect(report).toContain("Trace example.com");
+      expect(report).toContain("192.168.1.1");
+      expect(report).toContain("93.184.216.34");
+      const btn = document.querySelector("#btn-export-diag") as HTMLButtonElement;
+      expect(btn.disabled).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("doNslookup alimenta el informe con la resolucion", async () => {
+    vi.useFakeTimers();
+    try {
+      invokeMock.mockImplementation(async (cmd: string) => {
+        if (cmd === "dns_lookup") {
+          return 'Server:  router.local\nAddress:  192.168.1.1\n\nName:    example.com\nAddress:  93.184.216.34';
+        }
+        throw new Error(`comando inesperado: ${cmd}`);
+      });
+
+      const p = doNslookup();
+      await vi.advanceTimersByTimeAsync(300);
+      await p;
+
+      const report = ui.diagReportLines.join("\n");
+      expect(report).toContain("DNS example.com");
+      expect(report).toContain("93.184.216.34");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
