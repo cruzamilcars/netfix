@@ -616,6 +616,13 @@ export async function runSpeedTest(): Promise<void> {
     if (r.latency_ms != null) box.append(cardRow(t("speed.latency"), `${r.latency_ms} ms`));
     if (r.jitter_ms != null) box.append(cardRow(t("speed.jitter"), `${r.jitter_ms} ms`));
     box.append(cardRow(t("speed.target"), r.target));
+    // El informe exportable debe llevar la medicion completa: soporte/ISP
+    // pide velocidad + latencia + jitter, y sin esto el TXT omitia la
+    // seccion entera (el bufferbloat si alimentaba el informe).
+    diagAdd(
+      "Velocidad",
+      `Descarga: ${r.mbps} Mbps${r.upload_mbps != null ? ` - Subida: ${r.upload_mbps} Mbps` : ""}${r.latency_ms != null ? ` - Latencia: ${r.latency_ms} ms${r.jitter_ms != null ? ` (jitter ${r.jitter_ms} ms)` : ""}` : ""} - Destino: ${r.target}\n`,
+    );
     appendLog("success", tf("speed.measured", { mbps: String(r.mbps) }));
     if (r.upload_mbps != null) appendLog("success", tf("speed.measured_up", { mbps: String(r.upload_mbps) }));
   } catch (e) {

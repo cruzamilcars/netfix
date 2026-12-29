@@ -1,0 +1,90 @@
+// @vitest-environment happy-dom
+// El informe exportable ("Informe de diagnostico") se alimenta de diagAdd:
+// speed_test y bufferbloat_test renderizaban en la UI pero NO alimentaban el
+// informe -> el TXT que el usuario manda a soporte omitia las dos mediciones
+// clave de "mi internet va mal". Estos tests cubren el wiring completo
+// (invoke mock -> render + diagAdd), no solo funciones puras.
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const invokeMock = vi.hoisted(() => vi.fn());
+// dom.ts captura sus elementos en el import: el stub DOM debe existir
+// ANTES de los imports del modulo bajo test (vi.hoisted corre primero).
+vi.hoisted(() => {
+  document.body.innerHTML = `
+<div id="status-banner"></div>
+<div id="progress-bar"><div class="progress-bar-fill"></div></div>
+<div id="toast-container"></div>
+<div id="console-wrapper"></div>
+<div id="console-header"></div>
+<div id="console-body"></div>
+<div id="console-count"></div>
+<div id="console-filter"></div>
+<div id="os-chip"></div>
+<div id="speed-out"></div>
+<div id="bufferbloat-out"></div>
+<button id="btn-export-diag" disabled></button>
+`;
+});
+vi.mock("@tauri-apps/api/core", () => ({ invoke: invokeMock }));
+
+import { runBufferbloat, runSpeedTest } from "./diag";
+import { ui } from "./dom";
+
+beforeEach(() => {
+  // Sin reemplazar el body: dom.ts guarda referencias a los nodos del stub.
+  (document.querySelector("#speed-out") as HTMLElement).innerHTML = "";
+  (document.querySelector("#bufferbloat-out") as HTMLElement).innerHTML = "";
+  ui.diagReportLines.length = 0;
+  invokeMock.mockReset();
+});
+
+describe("Informe de diagnostico: speed y bufferbloat", () => {
+  it("runBufferbloat alimenta el informe con grade e incremento", async () => {
+    invokeMock.mockImplementation(async (cmd: string) => {
+      if (cmd === "bufferbloat_test") {
+        return {
+          grade: "B",
+          baseline_avg_ms: 20,
+          loaded_avg_ms: 80,
+          increase_ms: 60,
+          load_mbps: 40,
+          host: "speed.example",
+        };
+      }
+      throw new Error(`comando inesperado: ${cmd}`);
+    });
+
+    await runBufferbloat();
+
+    const report = ui.diagReportLines.join("\n");
+    expect(report).toContain("Bufferbloat");
+    expect(report).toContain("B");
+    expect(report).toContain("60");
+    const btn = document.querySelector("#btn-export-diag") as HTMLButtonElement;
+    expect(btn.disabled).toBe(false);
+  });
+
+  it("runSpeedTest alimenta el informe con mbps y latencia", async () => {
+    invokeMock.mockImplementation(async (cmd: string) => {
+      if (cmd === "speed_test") {
+        return {
+          mbps: 300.5,
+          upload_mbps: 150.2,
+          latency_ms: 12,
+          jitter_ms: 1.5,
+          target: "speed.example",
+        };
+      }
+      throw new Error(`comando inesperado: ${cmd}`);
+    });
+
+    await runSpeedTest();
+
+    const report = ui.diagReportLines.join("\n");
+    expect(report).toContain("Velocidad");
+    expect(report).toContain("300.5");
+    expect(report).toContain("12");
+    const btn = document.querySelector("#btn-export-diag") as HTMLButtonElement;
+    expect(btn.disabled).toBe(false);
+  });
+});
