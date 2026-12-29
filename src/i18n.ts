@@ -7,7 +7,7 @@ export type Lang = "es" | "en";
 
 const KEY = "netfix_lang";
 
-const STRINGS = {
+export const STRINGS = {
   "meta.title": ["NetFix — Restablecer red", "NetFix — Network repair"],
   "header.subtitle": ["Diagnóstico y reinicio de conexiones de red", "Network diagnostics and repair"],
   "lang.toggle": ["EN", "ES"],
