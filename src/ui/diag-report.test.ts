@@ -22,6 +22,7 @@ vi.hoisted(() => {
 <div id="os-chip"></div>
 <div id="speed-out"></div>
 <div id="bufferbloat-out"></div>
+<div id="dnscache-out"></div>
 <input id="in-trace-host" value="example.com" />
 <button id="btn-trace"></button>
 <input id="in-nslookup-host" value="example.com" />
@@ -32,6 +33,7 @@ vi.hoisted(() => {
 vi.mock("@tauri-apps/api/core", () => ({ invoke: invokeMock }));
 
 import { doNslookup, doTrace, runBufferbloat, runSpeedTest } from "./diag";
+import { showDnsCache } from "./history";
 import { ui } from "./dom";
 
 beforeEach(() => {
@@ -137,5 +139,38 @@ describe("Informe de diagnostico: speed y bufferbloat", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("showDnsCache alimenta el informe con las entradas (triagge de envenenamiento)", async () => {
+    invokeMock.mockImplementation(async (cmd: string) => {
+      if (cmd === "get_dns_cache") {
+        return [
+          { name: "evil.example", record_type: "A", value: "6.6.6.6" },
+          { name: "google.com", record_type: "A", value: "142.250.0.1" },
+        ];
+      }
+      throw new Error(`comando inesperado: ${cmd}`);
+    });
+
+    await showDnsCache();
+
+    const report = ui.diagReportLines.join("\n");
+    expect(report).toContain("Cache DNS");
+    expect(report).toContain("evil.example");
+    expect(report).toContain("6.6.6.6");
+    expect(report).toContain("2 entradas");
+  });
+
+  it("showDnsCache registra la cache vacia tras un flush", async () => {
+    invokeMock.mockImplementation(async (cmd: string) => {
+      if (cmd === "get_dns_cache") return [];
+      throw new Error(`comando inesperado: ${cmd}`);
+    });
+
+    await showDnsCache();
+
+    const report = ui.diagReportLines.join("\n");
+    expect(report).toContain("Cache DNS");
+    expect(report).toContain("Sin entradas");
   });
 });

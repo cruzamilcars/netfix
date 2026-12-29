@@ -7,7 +7,7 @@ import { $, ui } from "./dom";
 import { appendLog } from "./console";
 import { showToast } from "./toasts";
 import { showProgress, hideProgress, setBtnBusy } from "./feedback";
-import { cardRow, spinnerEl } from "./diag";
+import { cardRow, diagAdd, spinnerEl } from "./diag";
 import { confirmDeleteHistory } from "./modal";
 
 export async function showDnsCache(): Promise<void> {
@@ -20,12 +20,25 @@ export async function showDnsCache(): Promise<void> {
     box.innerHTML = "";
     if (entries.length === 0) {
       box.append(cardRow(t("row.cache"), t("row.cache_empty")));
+      // Cache vacia tambien va al informe: tras un flush es el resultado
+      // esperado del triage.
+      diagAdd("Cache DNS", "Sin entradas\n");
       return;
     }
     for (const e of entries.slice(0, 100)) {
       box.append(cardRow(e.name, [e.record_type, e.value].filter(Boolean).join(" · ")));
     }
     if (entries.length > 100) box.append(cardRow("…", `${entries.length - 100} ${t("row.more_entries")}`));
+    // Triagge de envenenamiento DNS: las entradas van al informe
+    // exportable (primeras 20 + total) — es lo que soporte pide cuando un
+    // dominio resuelve a IPs falsas. Las ultimas no van: el informe no
+    // debe crecer sin techo; la card de la UI las muestra completas.
+    const report = entries
+      .slice(0, 20)
+      .map((e) => `${e.name}: ${[e.record_type, e.value].filter(Boolean).join(" ")}`)
+      .join("\n");
+    const tail = entries.length > 20 ? `\n(+${entries.length - 20} mas en la card)\n` : "";
+    diagAdd("Cache DNS", `${entries.length} entradas\n${report}\n${tail}`);
   } catch (e) {
     box.innerHTML = "";
     box.append(cardRow(t("row.error"), String(e)));
