@@ -1003,7 +1003,10 @@ export const doTrace = debounce(async function doTraceInner(): Promise<void> {
   }
   setBtnBusy(btn, true);
   try {
-    await invoke("trace_route", { host });
+    const output = await invoke<string>("trace_route", { host });
+    // La ruta completa va al informe exportable: es lo que el ISP pide
+    // para diagnosticar "no llego a X" (20 saltos, -d sin resolve).
+    diagAdd(`Trace ${host}`, `${output}\n`);
     appendLog("success", t("log.trace_done"));
   } catch (e) {
     const msg = String(e);
@@ -1024,7 +1027,10 @@ export const doNslookup = debounce(async function doNslookupInner(): Promise<voi
   }
   setBtnBusy(btn, true);
   try {
-    await invoke("dns_lookup", { host });
+    const output = await invoke<string>("dns_lookup", { host });
+    // La resolucion (A/AAAA/CNAME + servidor autoritativo) va al informe:
+    // es el otro medio punto del triage de conectividad con el ISP.
+    diagAdd(`DNS ${host}`, `${output}\n`);
   } catch (e) {
     appendLog("error", String(e));
   } finally {
