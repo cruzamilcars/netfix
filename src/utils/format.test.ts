@@ -31,6 +31,19 @@ describe("csvEscape", () => {
   it("handles empty", () => {
     expect(csvEscape("")).toBe('""');
   });
+  it("neutraliza formula injection (CWE-1236)", () => {
+    // El titulo/URL de una pagina visitada es contenido externo: `=cmd|...`
+    // en una celda se ejecuta al abrir el CSV en Excel/LibreOffice.
+    expect(csvEscape("=cmd|' /C calc'!A0")).toBe("\"'=cmd|' /C calc'!A0\"");
+    expect(csvEscape("+1+cmd|' /C calc'!A0")).toBe("\"'+1+cmd|' /C calc'!A0\"");
+    expect(csvEscape("@SUM(1)")).toBe("\"'@SUM(1)\"");
+    expect(csvEscape("-2+3")).toBe("\"'-2+3\"");
+    // Tab/CR de prefijo tambien son interpretados como formula.
+    expect(csvEscape("\t=cmd")).toBe("\"'\t=cmd\"");
+    expect(csvEscape("\r=cmd")).toBe("\"'\r=cmd\"");
+    // Un texto normal con - en medio NO se toca.
+    expect(csvEscape("diagnostico-red")).toBe('"diagnostico-red"');
+  });
 });
 
 describe("htmlEscape", () => {
