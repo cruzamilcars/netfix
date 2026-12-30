@@ -13,9 +13,105 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
 
 use crate::i18n::tr;
-use crate::net_ops::{
-    read_output_file, run_capture_silent, spawn_capture, temp_path, RunningOs,
-};
+use crate::net_ops::{read_output_file, run_capture_silent, spawn_capture, temp_path, RunningOs};
+
+// ────────────────────────────── Kill seguro ────
+
+/// Procesos que NUNCA se terminan: matarlos con admin deja el sistema
+/// inestable o tumba el propio NetFix. Windows los protege con PPL en las
+/// builds recientes, pero la proteccion no es garantia en todas las
+/// configuraciones: la lista es cinturon y tirantes. En minusculas.
+const PROTECTED_PROCESSES: &[&str] = &[
+    "csrss.exe",
+    "smss.exe",
+    "wininit.exe",
+    "winlogon.exe",
+    "services.exe",
+    "lsass.exe",
+    "lsm.exe",
+    "dwm.exe",
+    "system",
+    "registry",
+    "memcompression",
+];
+
+fn is_protected_process_name(name: &str) -> bool {
+    let lower = name.trim().trim_matches('"').to_lowercase();
+    PROTECTED_PROCESSES.iter().any(|p| lower == *p)
+}
+
+/// Primera columna CSV del `tasklist /FO CSV /NH` = nombre de imagen.
+/// Linea INFO (sin resultados) o vacia -> None.
+fn tasklist_image_name(content: &str) -> Option<String> {
+    let line = content
+        .lines()
+        .map(str::trim)
+        .find(|l| !l.is_empty() && !l.starts_with("INFO:"))?;
+    let first = line.split(',').next()?.trim().trim_matches('"').to_string();
+    if first.is_empty() {
+        None
+    } else {
+        Some(first)
+    }
+}
+
+/// Pre-check del kill: resuelve el nombre del proceso por PID y rechaza
+/// los criticos del sistema ANTES de ejecutar taskkill /F /T (con admin
+/// tumba procesos que dejan el sistema inestable o el propio NetFix).
+/// Fail-closed: si el nombre no se puede resolver, no se mata (la accion
+/// es destructiva y el PID existe en la lista del monitor).
+fn ensure_killable(app: &AppHandle, pid: u32) -> Result<(), String> {
+    if pid <= 4 {
+        // PID 0 = System Idle, 4 = System (Windows), 1 = init/launchd (unix).
+        return Err(tr(
+            "Ese PID es un proceso del sistema y no se puede terminar.",
+            "That PID is a system process and cannot be terminated.",
+        )
+        .into());
+    }
+    let os = RunningOs::detect();
+    if os != RunningOs::Windows {
+        // macOS/Linux: launchd/init/systemd cubiertos por el techo de PID.
+        return Ok(());
+    }
+    let out = temp_path("netfix_kill_name", "log");
+    let code = run_capture_silent(
+        &[
+            "tasklist",
+            "/FI",
+            &format!("PID eq {pid}"),
+            "/FO",
+            "CSV",
+            "/NH",
+        ]
+        .as_slice(),
+        &out,
+    );
+    let content = read_output_file(&out);
+    let Some(name) = tasklist_image_name(&content) else {
+        return Err(tr(
+            &format!("No se pudo identificar el proceso {pid}; no se termina."),
+            &format!("Could not identify process {pid}; not terminating it."),
+        )
+        .into());
+    };
+    if is_protected_process_name(&name) {
+        log(
+            app,
+            "warn",
+            format!(
+                "{}: {name} ({pid})",
+                tr("Proceso critico del sistema bloqueado", "Critical system process blocked")
+            ),
+        );
+        return Err(tr(
+            &format!("{name} es un proceso critico del sistema y no se puede terminar."),
+            &format!("{name} is a critical system process and cannot be terminated."),
+        )
+        .into());
+    }
+    Ok(())
+}
 
 // ────────────────────────────── ETW (Windows) ────
 // Bytes de red por PID vía Microsoft-Windows-Kernel-Network.
@@ -605,6 +701,7 @@ pub fn stop_monitor(app: AppHandle, state: State<'_, MonitorState>) -> Result<()
 
 #[tauri::command]
 pub fn kill_app(app: AppHandle, pid: u32) -> Result<(), String> {
+    ensure_killable(&app, pid)?;
     let parts: Vec<String> = match RunningOs::detect() {
         RunningOs::Windows => vec![
             String::from("taskkill"),
@@ -634,5 +731,57 @@ pub fn kill_app(app: AppHandle, pid: u32) -> Result<(), String> {
             tr(&format!("No se pudo terminar el proceso {pid} (código {code}). Puede requerir permisos de administrador."),
                &format!("Could not kill process {pid} (code {code}). May require admin privileges."))
         ))
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn protege_los_criticos_del_sistema() {
+        for name in [
+            "csrss.exe",
+            "CSRSS.EXE",
+            "winlogon.exe",
+            "services.exe",
+            "lsass.exe",
+            "dwm.exe",
+        ] {
+            assert!(is_protected_process_name(name), "{name} no protegido");
+        }
+    }
+
+    #[test]
+    fn protege_sin_extension_y_nucleo() {
+        // System (PID 4), Registry y MemCompression no llevan .exe y el
+        // tasklist los reporta sin comillas en algunas builds.
+        for name in ["System", "Registry", "MemCompression", " system "] {
+            assert!(is_protected_process_name(name), "{name} no protegido");
+        }
+    }
+
+    #[test]
+    fn no_protege_aplicaciones_normales() {
+        for name in ["chrome.exe", "netfix.exe", "explorer.exe", "svchost.exe", "curl.exe"] {
+            assert!(!is_protected_process_name(name), "{name} protegido de mas");
+        }
+    }
+
+    #[test]
+    fn tasklist_csv_extrae_el_nombre_de_imagen() {
+        // Windows ES: primera columna localizada pero la estructura CSV es fija.
+        let es = r#""csrss.exe","776","Services","0","1.234 K"
+"#;
+        assert_eq!(tasklist_image_name(es).as_deref(), Some("csrss.exe"));
+        let en = r#""chrome.exe","4242","Console","1","120.000 K"
+"#;
+        assert_eq!(tasklist_image_name(en).as_deref(), Some("chrome.exe"));
+    }
+
+    #[test]
+    fn tasklist_sin_resultados_o_vacio_da_none() {
+        assert_eq!(tasklist_image_name("INFO: No se estan ejecutando tareas que coincidan con los criterios especificados.\r\n"), None);
+        assert_eq!(tasklist_image_name(""), None);
+        assert_eq!(tasklist_image_name("\r\n\r\n"), None);
     }
 }
