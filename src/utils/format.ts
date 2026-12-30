@@ -12,7 +12,16 @@ export function fmtSpeed(n: number): string {
 }
 
 export function csvEscape(v: string): string {
-  return `"${String(v).replace(/"/g, '""')}"`;
+  const s = String(v).replace(/"/g, '""');
+  // CWE-1236 (formula injection): Excel/LibreOffice interpretan como
+  // formula una celda que empieza por = + - @ o tab/CR. El titulo y la URL
+  // de una pagina visitada son contenido externo (lo controla el sitio) y
+  // viajan al export CSV del historial: sin neutralizar, `=HYPERLINK(...)`
+  // o `=cmd|...` se ejecutan al abrir el archivo. Prefijo apostrofe (OWASP).
+  if (/^[=+\-@\t\r]/.test(s)) {
+    return `"'${s}"`;
+  }
+  return `"${s}"`;
 }
 
 /** Escape HTML para interpolaciones dentro de innerHTML/atributos.
