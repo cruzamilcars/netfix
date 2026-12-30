@@ -6,7 +6,7 @@ export type TabId = "actions" | "diag" | "monitor" | "history" | "qos" | "shield
 
 export interface Summary { action: string; ok: boolean; steps_ok: number; steps_failed: number; elapsed_ms: number; }
 export interface LogEvent { level: LogLevel; message: string; }
-export interface OsInfo { name: string; detail: string; }
+export interface OsInfo { name: string; detail: string; hostname: string; }
 export interface NetInterface { name: string; mac: string | null; ipv4: string[]; gateway: string[]; dns: string[]; }
 export interface NetworkInfo { os: string; interfaces: NetInterface[]; }
 export interface DiskHealth { name: string; media: string | null; status: "ok" | "warning" | "failing" | "unknown" | "unsupported"; size_gb: number | null; }

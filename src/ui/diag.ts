@@ -4,7 +4,7 @@ import { debounce } from "../utils/async";
 import { isLocalHost } from "../utils/net";
 import { t, tf } from "../i18n";
 import { htmlEscape } from "../utils/format";
-import type { ArpCheck, BatteryHealth, BufferbloatResult, DiskHealth, HostsEntry, NetworkInfo, PingMonitorResult, PingResult, PostureCheck, SavedNetwork, SpeedResult, SpoolerStatus, StartupItem, SystemUptime, WifiInfo, WifiPassword, WifiScan, WolResult } from "../types";
+import type { ArpCheck, BatteryHealth, BufferbloatResult, DiskHealth, HostsEntry, NetworkInfo, OsInfo, PingMonitorResult, PingResult, PostureCheck, SavedNetwork, SpeedResult, SpoolerStatus, StartupItem, SystemUptime, WifiInfo, WifiPassword, WifiScan, WolResult } from "../types";
 import { $, getCached, setCache, deduped, ui } from "./dom";
 import { appendLog } from "./console";
 import { showToast } from "./toasts";
@@ -41,7 +41,19 @@ export function diagAdd(section: string, body: string): void {
 
 export async function exportDiagReport(): Promise<void> {
   const stamp2 = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
-  const contents = `NetFix — Informe de diagnóstico\nGenerado: ${new Date().toLocaleString("es-ES")}\n\n` + ui.diagReportLines.join("\n");
+  // Cabecera de identificacion: soporte pregunta "de que maquina es" y
+  // "que version" antes de leer el diagnostico. Si el OS/hostname no se
+  // resuelven, el informe sigue (la seccion omitida no es un error).
+  let hostHeader = "";
+  try {
+    const os = await invoke<OsInfo>("get_os_info");
+    const version = await invoke<string>("get_app_version");
+    const hostPart = os.hostname ? ` - Host: ${os.hostname}` : "";
+    hostHeader = `OS: ${os.name} ${os.detail}${hostPart} - NetFix v${version}\n`;
+  } catch {
+    hostHeader = ""; // el informe es mas util sin cabecera que sin cuerpo
+  }
+  const contents = `NetFix - Informe de diagnóstico\nGenerado: ${new Date().toLocaleString("es-ES")}\n${hostHeader}\n` + ui.diagReportLines.join("\n");
   try {
     await invoke("save_export", { filename: `netfix_diagnostico_${stamp2}.txt`, contents });
     showToast("success", t("toast.diag_exported"));

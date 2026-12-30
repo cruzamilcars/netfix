@@ -82,6 +82,9 @@ impl Action {
 pub struct OsInfo {
     pub name: String,
     pub detail: String,
+    /// Hostname de la maquina (COMPUTERNAME en Windows, HOSTNAME en unix;
+    /// vacio si el entorno no lo trae — el informe lo omite).
+    pub hostname: String,
 }
 
 #[derive(Serialize)]
@@ -699,7 +702,13 @@ pub fn get_os_info() -> OsInfo {
         RunningOs::Linux => ("Linux".to_string(), linux_pretty_name()),
         RunningOs::Other => ("Otro".to_string(), "No soportado".to_string()),
     };
-    OsInfo { name, detail }
+    // Hostname para el informe de diagnostico (soporte pregunta "de que
+    // maquina es"): COMPUTERNAME en Windows, HOSTNAME en unix. Vacio si el
+    // entorno no lo trae (launchd/GUI sin shell) — el informe lo omite.
+    let hostname = env::var("COMPUTERNAME")
+        .or_else(|_| env::var("HOSTNAME"))
+        .unwrap_or_default();
+    OsInfo { name, detail, hostname }
 }
 
 /// Ejecuta una acción completa (plan de pasos) emitiendo logs a la UI.

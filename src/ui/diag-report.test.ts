@@ -32,7 +32,7 @@ vi.hoisted(() => {
 });
 vi.mock("@tauri-apps/api/core", () => ({ invoke: invokeMock }));
 
-import { doNslookup, doTrace, runBufferbloat, runSpeedTest } from "./diag";
+import { doNslookup, doTrace, exportDiagReport, runBufferbloat, runSpeedTest } from "./diag";
 import { showDnsCache } from "./history";
 import { ui } from "./dom";
 
@@ -172,5 +172,25 @@ describe("Informe de diagnostico: speed y bufferbloat", () => {
     const report = ui.diagReportLines.join("\n");
     expect(report).toContain("Cache DNS");
     expect(report).toContain("Sin entradas");
+  });
+
+  it("exportDiagReport identifica la maquina: OS, hostname y version", async () => {
+    invokeMock.mockImplementation(async (cmd: string) => {
+      if (cmd === "get_os_info") {
+        return { name: "Windows", detail: "11 Pro 24H2", hostname: "PC-SOPORTE-01" };
+      }
+      if (cmd === "get_app_version") return "0.12.4";
+      if (cmd === "save_export") return "C:/Exports/x.txt";
+      throw new Error(`comando inesperado: ${cmd}`);
+    });
+
+    await exportDiagReport();
+
+    const saveCall = invokeMock.mock.calls.find((c) => c[0] === "save_export");
+    expect(saveCall).toBeDefined();
+    const contents = saveCall![1].contents as string;
+    expect(contents).toContain("OS: Windows 11 Pro 24H2");
+    expect(contents).toContain("Host: PC-SOPORTE-01");
+    expect(contents).toContain("NetFix v0.12.4");
   });
 });
