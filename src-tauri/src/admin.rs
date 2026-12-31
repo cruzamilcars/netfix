@@ -245,6 +245,62 @@ fn is_allowed_asset_url(url: &str) -> bool {
         || host.ends_with(".githubusercontent.com")
 }
 
+/// Extrae el `digest` ("sha256:HEX") del asset elegido en el JSON de la
+/// release. GitHub lo expone para los assets nuevos; los viejos no lo traen
+/// (None = sin verificacion, camino de siempre con magic bytes).
+fn extract_digest(asset: &serde_json::Value) -> Option<String> {
+    asset
+        .get("digest")
+        .and_then(|d| d.as_str())
+        .filter(|d| d.starts_with("sha256:"))
+        .map(|d| d["sha256:".len()..].to_uppercase())
+        .filter(|d| !d.is_empty())
+}
+
+/// Hash SHA256 del archivo via herramienta del sistema (sin dependencias):
+/// Get-FileHash en Windows, sha256sum en Linux/macOS.
+fn compute_file_hash(path: &std::path::Path) -> Result<String, String> {
+    let os = crate::net_ops::RunningOs::detect();
+    let out = crate::net_ops::temp_path("netfix_hash", "log");
+    let parts: Vec<String> = match os {
+        crate::net_ops::RunningOs::Windows => vec![
+            "powershell".into(),
+            "-NoProfile".into(),
+            "-Command".into(),
+            format!(
+                "(Get-FileHash -Algorithm SHA256 -LiteralPath '{}').Hash",
+                path.display()
+            ),
+        ],
+        _ => vec!["sha256sum".into(), path.display().to_string()],
+    };
+    let log_file = crate::net_ops::temp_path("netfix_hash_out", "log");
+    let child = crate::net_ops::spawn_capture(&parts, &log_file)
+        .map_err(|e| format!("No se pudo calcular el SHA256: {e}"))?;
+    let code = crate::net_ops::finish_capture(child)?;
+    let output = crate::net_ops::read_output_file(&log_file);
+    if code != 0 {
+        return Err(format!("No se pudo calcular el SHA256 (código {code})."));
+    }
+    // Get-FileHash imprime "HASH  ruta"; sha256sum imprime "HASH  ruta".
+    let hash = output
+        .split_whitespace()
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_uppercase();
+    if hash.len() != 64 {
+        return Err("El SHA256 calculado tiene un formato inesperado.".into());
+    }
+    Ok(hash)
+}
+
+/// Comparacion case-insensitive del hex (Get-FileHash emite mayusculas,
+/// el digest de GitHub minusculas).
+fn digest_matches(computed: &str, expected: &str) -> bool {
+    computed.eq_ignore_ascii_case(expected)
+}
+
 /// Nombre de asset apto para unirse al directorio de Descargas (CWE-22).
 ///
 /// El nombre viene de la respuesta de la API: sin separadores de ruta, sin
@@ -335,10 +391,13 @@ pub fn download_latest_release(app: AppHandle) -> Result<String, String> {
         .collect();
     let chosen = pick_asset(names.clone(), os_key)
         .ok_or_else(|| format!("{}", tr(&format!("No hay un binario para {os_key} en la release {tag}"), &format!("No binary for {os_key} in release {tag}"))))?;
-    let url = assets
+    let chosen_asset = assets
         .iter()
         .find(|a| a.get("name").and_then(|n| n.as_str()) == Some(chosen.as_str()))
-        .and_then(|a| a.get("browser_download_url").and_then(|u| u.as_str()))
+        .ok_or_else(|| tr("No se encontró la URL de descarga.", "Download URL not found.").to_string())?;
+    let url = chosen_asset
+        .get("browser_download_url")
+        .and_then(|u| u.as_str())
         .ok_or_else(|| tr("No se encontró la URL de descarga.", "Download URL not found.").to_string())?
         .to_string();
     if !is_allowed_asset_url(&url) {
@@ -419,6 +478,23 @@ pub fn download_latest_release(app: AppHandle) -> Result<String, String> {
         )
         .into());
     }
+    // Verificacion del digest (defensa en profundidad del updater): GitHub
+    // expone el sha256 de cada asset en el campo `digest`. Si la release lo
+    // trae, el instalador descargado DEBE coincidir — detecta corrupcion de
+    // descarga (CDN/cache) y un asset reemplazado post-publicacion. Los
+    // assets viejos sin digest siguen el camino de siempre (magic bytes).
+    if let Some(expected) = extract_digest(chosen_asset) {
+        let computed = compute_file_hash(&staged)?;
+        if !digest_matches(&computed, &expected) {
+            let _ = std::fs::remove_file(&staged);
+            return Err(tr(
+                "El SHA256 del instalador no coincide con el publicado por GitHub - actualización cancelada (archivo corrupto o alterado).",
+                "The installer SHA256 does not match the one published by GitHub - update cancelled (corrupt or tampered file).",
+            )
+            .into());
+        }
+        log(&app, "info", tr("SHA256 del instalador verificado.", "Installer SHA256 verified."));
+    }
     // Solo ahora el `.exe`/AppImage definitivo aparece en Descargas.
     std::fs::rename(&staged, &dest)
         .map_err(|e| format!("{}: {e}", tr("No se pudo guardar la descarga", "Could not save the download")))?;
@@ -439,6 +515,7 @@ pub fn download_latest_release(app: AppHandle) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn semver_comparisons() {
@@ -448,6 +525,38 @@ mod tests {
         assert!(!is_newer("v0.3.0", "0.3.0"));
         assert!(!is_newer("0.2.9", "0.3.0"));
         assert!(!is_newer("0.3.0", "0.3.0-beta"));
+    }
+
+    #[test]
+    fn extract_digest_del_asset_elegido() {
+        let asset = json!({
+            "name": "netfix_0.12.4_x64-setup.exe",
+            "digest": "sha256:abc123def4567890abc123def4567890abc123def4567890abc123def4567890"
+        });
+        assert_eq!(
+            extract_digest(&asset).as_deref(),
+            Some("ABC123DEF4567890ABC123DEF4567890ABC123DEF4567890ABC123DEF4567890")
+        );
+    }
+
+    #[test]
+    fn extract_digest_none_para_assets_viejos() {
+        // Los assets viejos no traen digest: None = camino de siempre
+        // (magic bytes), la verificacion es defense-in-depth no un gate duro.
+        let asset = json!({ "name": "netfix.exe" });
+        assert_eq!(extract_digest(&asset), None);
+        // Un digest que no sea sha256 no se usa (formato desconocido).
+        let md5 = json!({ "name": "x", "digest": "md5:deadbeef" });
+        assert_eq!(extract_digest(&md5), None);
+    }
+
+    #[test]
+    fn digest_matches_case_insensitive() {
+        let lower = "abc123def4567890abc123def4567890abc123def4567890abc123def4567890";
+        let upper = "ABC123DEF4567890ABC123DEF4567890ABC123DEF4567890ABC123DEF4567890";
+        assert!(digest_matches(upper, lower));
+        assert!(digest_matches(lower, upper));
+        assert!(!digest_matches(lower, "0000000000000000000000000000000000000000000000000000000000000000"));
     }
 
     #[test]
