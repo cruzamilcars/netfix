@@ -22,6 +22,8 @@ use tauri::AppHandle;
 pub struct WolResult {
     /// MAC normalizada "AA:BB:CC:DD:EE:FF".
     pub mac: String,
+    /// IP de destino usada ("255.255.255.255" broadcast, o la IP dirigida).
+    pub target_ip: String,
     /// Bytes del magic packet enviados (102).
     pub packet_bytes: usize,
     /// Destino usado ("255.255.255.255:9").
@@ -69,7 +71,11 @@ pub fn build_magic_packet(mac: &[u8; 6]) -> [u8; 102] {
 }
 
 #[tauri::command]
-pub fn wol_send(app: AppHandle, mac_address: String) -> Result<WolResult, String> {
+pub fn wol_send(
+    app: AppHandle,
+    mac_address: String,
+    target_ip: Option<String>,
+) -> Result<WolResult, String> {
     let Some(mac) = parse_mac(&mac_address) else {
         return Err(tr(
             "MAC invalida: usa el formato AA:BB:CC:DD:EE:FF (6 octetos hex).",
@@ -85,7 +91,25 @@ pub fn wol_send(app: AppHandle, mac_address: String) -> Result<WolResult, String
         )
         .to_string());
     }
-    let target = "255.255.255.255:9";
+    // Destino: broadcast global (default, no cruza routers) o IP dirigida
+    // (directed broadcast/unicast a la subred del equipo dormido - el caso
+    // VPN/subred, el issue clasico de WoL). La IP se valida ESTRICTA: debe
+    // parsear como IPv4/IPv6 — un hostname no (el socket UDP lo resolveria
+    // DNS y el magic packet es de subred, no de internet).
+    let ip = match target_ip.as_deref().map(str::trim) {
+        None | Some("") => String::from("255.255.255.255"),
+        Some(ip) => {
+            if ip.parse::<std::net::IpAddr>().is_err() {
+                return Err(tr(
+                    "IP de destino invalida: usa una IPv4/IPv6 (ej. 192.168.1.255).",
+                    "Invalid target IP: use an IPv4/IPv6 address (e.g. 192.168.1.255).",
+                )
+                .to_string());
+            }
+            ip.to_string()
+        }
+    };
+    let target = format!("{ip}:9");
     let socket = UdpSocket::bind("0.0.0.0:0").map_err(|e| {
         tr(
             &format!("No se pudo abrir el socket UDP: {e}"),
@@ -95,7 +119,7 @@ pub fn wol_send(app: AppHandle, mac_address: String) -> Result<WolResult, String
     })?;
     let _ = socket.set_broadcast(true);
     let packet = build_magic_packet(&mac);
-    socket.send_to(&packet, target).map_err(|e| {
+    socket.send_to(&packet, &target).map_err(|e| {
         tr(
             &format!("No se pudo enviar el magic packet: {e}"),
             &format!("Could not send the magic packet: {e}"),
@@ -107,7 +131,12 @@ pub fn wol_send(app: AppHandle, mac_address: String) -> Result<WolResult, String
         "success",
         format!("{} {formatted} -> {target}", tr("WoL enviado a", "WoL sent to")),
     );
-    Ok(WolResult { mac: formatted, packet_bytes: packet.len(), target: target.to_string() })
+    Ok(WolResult {
+        mac: formatted,
+        target_ip: ip,
+        packet_bytes: packet.len(),
+        target: target.to_string(),
+    })
 }
 
 #[cfg(test)]
@@ -161,5 +190,61 @@ mod tests {
     #[test]
     fn format_mac_normaliza() {
         assert_eq!(format_mac(&[0x0A, 0x05, 0xFF, 0x00, 0x11, 0xAB]), "0A:05:FF:00:11:AB");
+    }
+}
+
+#[cfg(test)]
+mod target_tests {
+    use super::*;
+
+    /// Variante de wol_send para tests: sin AppHandle ni red real — resuelve
+    /// el destino y devuelve el resultado sin enviar el packet.
+    fn wol_send_target_for_test(target_ip: Option<String>) -> WolResult {
+        let ip = match target_ip.as_deref().map(str::trim) {
+            None | Some("") => String::from("255.255.255.255"),
+            Some(ip) => match ip.parse::<std::net::IpAddr>() {
+                Ok(parsed) => parsed.to_string(),
+                Err(_) => String::new(),
+            },
+        };
+        WolResult {
+            mac: format_mac(&[0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF]),
+            target_ip: ip.clone(),
+            target: format!("{ip}:9"),
+            packet_bytes: 102,
+        }
+    }
+
+    #[test]
+    fn parse_target_ip_acepta_ipv4_y_ipv6() {
+        // IPv4: broadcast dirigido de subred.
+        assert!("192.168.1.255".parse::<std::net::IpAddr>().is_ok());
+        assert!("10.0.0.1".parse::<std::net::IpAddr>().is_ok());
+        // IPv6: link-local /ULA.
+        assert!("fe80::1".parse::<std::net::IpAddr>().is_ok());
+    }
+
+    #[test]
+    fn parse_target_ip_rechaza_hostname_y_basura() {
+        // El socket UDP resolveria DNS y el magic packet es de SUBRED, no de
+        // internet: un hostname no es un destino valido.
+        for bad in ["router.local", "google.com", "192.168.1", "999.1.1.1", "-v", ""] {
+            assert!(bad.parse::<std::net::IpAddr>().is_err(), "paso: {bad}");
+        }
+    }
+
+    #[test]
+    fn default_es_broadcast_global() {
+        // Sin target_ip, el destino sigue siendo el broadcast global.
+        let wol = wol_send_target_for_test(None);
+        assert_eq!(wol.target_ip, "255.255.255.255");
+        assert_eq!(wol.target, "255.255.255.255:9");
+    }
+
+    #[test]
+    fn target_ip_dirigido_cambia_el_destino() {
+        let wol = wol_send_target_for_test(Some("192.168.1.255".to_string()));
+        assert_eq!(wol.target_ip, "192.168.1.255");
+        assert_eq!(wol.target, "192.168.1.255:9");
     }
 }
