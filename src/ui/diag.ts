@@ -833,17 +833,22 @@ function renderSpoolerStatus(box: HTMLDivElement, st: SpoolerStatus): void {
 
 export async function sendWol(): Promise<void> {
   const input = $("#in-wol-mac") as HTMLInputElement;
+  const ipInput = $("#in-wol-ip") as HTMLInputElement;
   const box = $("#wol-out") as HTMLDivElement;
   const mac = input.value.trim();
   if (!mac) {
     showToast("error", t("wol.mac_empty"));
     return;
   }
+  const targetIp = ipInput.value.trim();
   box.innerHTML = "";
   box.append(spinnerEl());
   showProgress();
   try {
-    const r = await invoke<WolResult>("wol_send", { macAddress: mac });
+    const r = await invoke<WolResult>("wol_send", {
+      macAddress: mac,
+      ...(targetIp ? { targetIp } : {}),
+    });
     box.append(cardRow(t("wol.sent_to"), `${r.mac} · ${r.target}`));
     appendLog("success", tf("wol.sent", { mac: r.mac }));
     showToast("success", tf("wol.sent", { mac: r.mac }));

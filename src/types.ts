@@ -16,7 +16,7 @@ export interface PostureCheck { id: string; status: "ok" | "risk" | "unknown"; }
 export interface SystemUptime { uptime_seconds: number | null; reboot_pending: boolean | null; }
 export interface HostsEntry { ip: string; hostname: string; status: "ok" | "risk" | "local_block"; }
 export interface ArpCheck { id: "duplicate_ip" | "mac_fanout" | "gateway_arp"; status: "ok" | "risk" | "unknown"; detail: string; }
-export interface WolResult { mac: string; packet_bytes: number; target: string; }
+export interface WolResult { mac: string; target_ip: string; packet_bytes: number; target: string; }
 export interface SpoolerStatus { running: boolean; status: "risk" | "ok" | "unknown"; detail: string; }
 export interface SavedNetwork { ssid: string; auth: string | null; security_level: string | null; }
 export interface SpeedResult { mbps: number; bytes_per_sec: number; target: string; upload_mbps: number | null; latency_ms: number | null; jitter_ms: number | null; }

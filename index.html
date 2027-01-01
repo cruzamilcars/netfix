@@ -285,6 +285,7 @@
               <p class="card-desc" data-i18n="card.wol.desc">Enciende un equipo dormido de tu red enviando el magic packet UDP a su MAC (el equipo debe tener WoL activo en BIOS/red).</p>
               <div class="flex gap-2">
                 <input id="in-wol-mac" class="input flex-1 font-mono" placeholder="AA:BB:CC:DD:EE:FF" aria-label="Direccion MAC destino" data-i18n-aria="in.wol.aria" />
+                <input id="in-wol-ip" class="input flex-1 font-mono" placeholder="192.168.1.255 (opcional)" aria-label="IP de destino opcional para el magic packet" />
                 <button id="btn-wol" class="btn-primary" aria-label="Enviar magic packet" data-i18n-aria="btn.wol.aria"><span data-i18n="btn.wol">Encender</span></button>
               </div>
               <div id="wol-out" class="mt-3">
