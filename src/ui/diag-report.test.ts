@@ -23,6 +23,9 @@ vi.hoisted(() => {
 <div id="speed-out"></div>
 <div id="bufferbloat-out"></div>
 <div id="dnscache-out"></div>
+<div id="wol-out"></div>
+<input id="in-wol-mac" value="AA:BB:CC:DD:EE:FF" />
+<input id="in-wol-ip" value="" />
 <input id="in-trace-host" value="example.com" />
 <button id="btn-trace"></button>
 <input id="in-nslookup-host" value="example.com" />
@@ -32,7 +35,7 @@ vi.hoisted(() => {
 });
 vi.mock("@tauri-apps/api/core", () => ({ invoke: invokeMock }));
 
-import { doNslookup, doTrace, exportDiagReport, runBufferbloat, runSpeedTest } from "./diag";
+import { doNslookup, doTrace, exportDiagReport, runBufferbloat, runSpeedTest, sendWol } from "./diag";
 import { showDnsCache } from "./history";
 import { ui } from "./dom";
 
@@ -192,5 +195,110 @@ describe("Informe de diagnostico: speed y bufferbloat", () => {
     expect(contents).toContain("OS: Windows 11 Pro 24H2");
     expect(contents).toContain("Host: PC-SOPORTE-01");
     expect(contents).toContain("NetFix v0.12.4");
+  });
+});
+
+describe("WoL con destino dirigido", () => {
+  beforeEach(() => {
+    document.body.innerHTML += `
+<input id="in-wol-mac" value="AA:BB:CC:DD:EE:FF" />
+<input id="in-wol-ip" value="" />
+<div id="wol-out"></div>
+`;
+  });
+
+  it("sin target_ip envia al broadcast global (comportamiento por defecto)", async () => {
+    invokeMock.mockImplementation(async (cmd: string) => {
+      if (cmd === "wol_send") {
+        return { mac: "AA:BB:CC:DD:EE:FF", target_ip: "255.255.255.255", packet_bytes: 102, target: "255.255.255.255:9" };
+      }
+      throw new Error(`comando inesperado: ${cmd}`);
+    });
+
+    await sendWol();
+
+    const call = invokeMock.mock.calls.find((c) => c[0] === "wol_send");
+    expect(call).toBeDefined();
+    expect(call![1].macAddress).toBe("AA:BB:CC:DD:EE:FF");
+    expect(call![1].targetIp).toBeUndefined();
+  });
+
+  it("con target_ip dirigido lo pasa al backend", async () => {
+    invokeMock.mockImplementation(async (cmd: string) => {
+      if (cmd === "wol_send") {
+        return { mac: "AA:BB:CC:DD:EE:FF", target_ip: "192.168.1.255", packet_bytes: 102, target: "192.168.1.255:9" };
+      }
+      throw new Error(`comando inesperado: ${cmd}`);
+    });
+    (document.querySelector("#in-wol-ip") as HTMLInputElement).value = "192.168.1.255";
+
+    await sendWol();
+
+    const call = invokeMock.mock.calls.find((c) => c[0] === "wol_send");
+    expect(call).toBeDefined();
+    expect(call![1].targetIp).toBe("192.168.1.255");
+  });
+
+  it("sin MAC muestra error y no invoca", async () => {
+    invokeMock.mockImplementation(async () => ({}));
+    (document.querySelector("#in-wol-mac") as HTMLInputElement).value = "";
+
+    await sendWol();
+
+    expect(invokeMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("WoL con destino dirigido", () => {
+  beforeEach(() => {
+    (document.querySelector("#in-wol-mac") as HTMLInputElement).value = "AA:BB:CC:DD:EE:FF";
+    (document.querySelector("#in-wol-ip") as HTMLInputElement).value = "";
+    ui.diagReportLines.length = 0;
+    invokeMock.mockReset();
+  });
+
+  it("sin target_ip envia al broadcast global (comportamiento por defecto)", async () => {
+    invokeMock.mockImplementation(async (cmd: string) => {
+      if (cmd === "wol_send") {
+        return { mac: "AA:BB:CC:DD:EE:FF", target_ip: "255.255.255.255", packet_bytes: 102, target: "255.255.255.255:9" };
+      }
+      throw new Error(`comando inesperado: ${cmd}`);
+    });
+
+    await sendWol();
+
+    const call = invokeMock.mock.calls.find((c) => c[0] === "wol_send");
+    expect(call).toBeDefined();
+    expect(call![1].macAddress).toBe("AA:BB:CC:DD:EE:FF");
+    expect(call![1].targetIp).toBeUndefined();
+    const box = document.querySelector("#wol-out") as HTMLDivElement;
+    expect(box.textContent).toContain("AA:BB:CC:DD:EE:FF");
+  });
+
+  it("con target_ip dirigido lo pasa al backend y muestra el destino", async () => {
+    invokeMock.mockImplementation(async (cmd: string) => {
+      if (cmd === "wol_send") {
+        return { mac: "AA:BB:CC:DD:EE:FF", target_ip: "192.168.1.255", packet_bytes: 102, target: "192.168.1.255:9" };
+      }
+      throw new Error(`comando inesperado: ${cmd}`);
+    });
+    (document.querySelector("#in-wol-ip") as HTMLInputElement).value = "192.168.1.255";
+
+    await sendWol();
+
+    const call = invokeMock.mock.calls.find((c) => c[0] === "wol_send");
+    expect(call).toBeDefined();
+    expect(call![1].targetIp).toBe("192.168.1.255");
+    const box = document.querySelector("#wol-out") as HTMLDivElement;
+    expect(box.textContent).toContain("192.168.1.255");
+  });
+
+  it("sin MAC muestra error y no invoca", async () => {
+    invokeMock.mockImplementation(async () => ({}));
+    (document.querySelector("#in-wol-mac") as HTMLInputElement).value = "";
+
+    await sendWol();
+
+    expect(invokeMock).not.toHaveBeenCalled();
   });
 });
