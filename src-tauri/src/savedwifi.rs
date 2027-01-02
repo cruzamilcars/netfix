@@ -10,9 +10,10 @@
 //! - Linux: `nmcli -t -f NAME connection show` (nombres; idem).
 
 use serde::Serialize;
+use tauri::AppHandle;
 
 use crate::i18n::tr;
-use crate::net_ops::{read_output_file, run_capture_silent, temp_path, RunningOs};
+use crate::net_ops::{log, read_output_file, run_capture_silent, temp_path, RunningOs};
 use crate::wifi::{after_colon, security_assessment};
 
 #[derive(Serialize)]
@@ -87,8 +88,7 @@ pub fn parse_networksetup_list(content: &str) -> Vec<String> {
 }
 
 #[tauri::command]
-pub fn saved_wifi_networks() -> Result<Vec<SavedNetwork>, String> {
-    match RunningOs::detect() {
+pub fn saved_wifi_networks() -> Result<Vec<SavedNetwork>, String> {    match RunningOs::detect() {
         RunningOs::Windows => windows_saved(),
         RunningOs::Macos => macos_saved(),
         RunningOs::Linux => linux_saved(),
@@ -97,6 +97,88 @@ pub fn saved_wifi_networks() -> Result<Vec<SavedNetwork>, String> {
             "Saved networks are not available on this OS.",
         )
         .to_string()),
+    }
+}
+
+/// Escapa el SSID para el valor `name="..."` de netsh (las comillas dobles
+/// internas se doblan, igual que en `show profile`).
+fn netsh_quoted(name: &str) -> String {
+    format!("\"{}\"", name.replace('"', "\"\""))
+}
+
+/// Conecta a una red GUARDADA por SSID: Windows `netsh wlan connect`,
+/// Linux `nmcli connection up`. macOS: sin CLI para conectar a un perfil
+/// guardado sin re-introducir la clave (fallo honesto).
+///
+/// El usuario con la red guardada pero desconectado (reinicio del router,
+/// WiFi apagado y encendido) no debe abrir cmd: conectar desde la UI es
+/// la operativa natural que falta tras listar las redes.
+/// Valida el SSID a conectar: trim, no vacio, max 32 bytes (estandar WiFi:
+/// un SSID mas largo no puede ser un perfil real — el validate evita
+/// basura larga antes de tocar netsh).
+fn validate_ssid(ssid: &str) -> Result<String, String> {
+    let trimmed = ssid.trim();
+    if trimmed.is_empty() {
+        return Err(tr(
+            "Indica el SSID de la red guardada a conectar.",
+            "Enter the SSID of the saved network to connect to.",
+        )
+        .into());
+    }
+    if trimmed.len() > 32 {
+        return Err(tr(
+            "El SSID no puede superar los 32 caracteres.",
+            "The SSID cannot exceed 32 characters.",
+        )
+        .into());
+    }
+    Ok(trimmed.to_string())
+}
+
+#[tauri::command]
+pub fn connect_saved_network(app: AppHandle, ssid: String) -> Result<(), String> {
+    let ssid = validate_ssid(&ssid)?;
+    match RunningOs::detect() {
+        RunningOs::Windows => {
+            let name_arg = format!("name={}", netsh_quoted(&ssid));
+            let out = temp_path("netfix_wlan_connect", "log");
+            let code = run_capture_silent(
+                &["netsh", "wlan", "connect", &name_arg],
+                &out,
+            );
+            let content = read_output_file(&out);
+            if code.is_ok() && content.to_lowercase().contains("completado satisfactoriamente")
+                || code.is_ok() && content.to_lowercase().contains("completed successfully")
+            {
+                log(&app, "success", format!("{}: {ssid}", tr("Conectando a", "Connecting to")));
+                Ok(())
+            } else {
+                Err(tr(
+                    &format!("No se pudo conectar a {ssid}. Verifica que el perfil exista y el adaptador Wi-Fi este activo."),
+                    &format!("Could not connect to {ssid}. Verify the profile exists and the Wi-Fi adapter is active."),
+                )
+                .to_string())
+            }
+        }
+        RunningOs::Linux => {
+            let out = temp_path("netfix_nmcli_up", "log");
+            let code = run_capture_silent(&["nmcli", "connection", "up", &ssid], &out);
+            if code.is_ok() {
+                log(&app, "success", format!("{}: {ssid}", tr("Conectando a", "Connecting to")));
+                Ok(())
+            } else {
+                Err(tr(
+                    &format!("No se pudo conectar a {ssid}."),
+                    &format!("Could not connect to {ssid}."),
+                )
+                .to_string())
+            }
+        }
+        _ => Err(tr(
+            "Conectar a redes guardadas no esta disponible en este sistema.",
+            "Connecting to saved networks is not available on this OS.",
+        )
+        .into()),
     }
 }
 
@@ -222,5 +304,27 @@ User profiles\r
     fn parse_networksetup_skips_header() {
         let out = "Preferred networks on en0:\n\tHomeNet\n\tCafeWifi\n";
         assert_eq!(parse_networksetup_list(out), vec!["HomeNet", "CafeWifi"]);
+    }
+
+    #[test]
+    fn netsh_quoted_escapa_comillas_dobles() {
+        // El SSID con comillas dobles internas se dobla (""), igual que en
+        // show profile — sin escape, netsh interpretaria el cierre.
+        assert_eq!(netsh_quoted("Familia"), "\"Familia\"");
+        assert_eq!(netsh_quoted("mi \"red\""), "\"mi \"\"red\"\"\"");
+    }
+
+    #[test]
+    fn validate_ssid_acepta_trim_y_rechaza_vacio_y_largo() {
+        // Trim: espacios fuera.
+        assert_eq!(validate_ssid("  Familia  ").unwrap(), "Familia");
+        // Vacio/solo espacios: rechazado.
+        assert!(validate_ssid("").is_err());
+        assert!(validate_ssid("   ").is_err());
+        // > 32 bytes: rechazado (estandar WiFi).
+        let largo = "x".repeat(33);
+        assert!(validate_ssid(&largo).is_err());
+        // 32 exactos: ok.
+        assert_eq!(validate_ssid(&"x".repeat(32)).unwrap(), "x".repeat(32));
     }
 }

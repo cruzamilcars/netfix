@@ -11,6 +11,7 @@ export function debounce<T extends (...args: unknown[]) => unknown>(fn: T, ms: n
 export interface TtlCache<T = unknown> {
   get(key: string): T | null;
   set(key: string, data: T): void;
+  delete(key: string): void;
   clear(): void;
 }
 
@@ -29,6 +30,9 @@ export function createTtlCache<T = unknown>(ttlMs: number, now: () => number = D
     },
     set(key: string, data: T): void {
       store.set(key, { data, ts: now() });
+    },
+    delete(key: string): void {
+      store.delete(key);
     },
     clear(): void {
       store.clear();
