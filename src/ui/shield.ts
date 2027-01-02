@@ -188,6 +188,12 @@ export async function listUpnpMappings(): Promise<void> {
 }
 
 async function deleteUpnp(port: string, proto: string): Promise<void> {
+  // Confirmación en dos pasos (mismo patrón que delete_browser_history):
+  // borrar un mapeo UPnP del router es destructivo con efecto externo —
+  // el servicio que dependía del mapeo se rompe. Sin modal, un click
+  // accidental en la fila equivocada elimina el mapeo sin vuelta atrás.
+  const ok = confirm(`${t("escudo.deleting_mapping")}: ${port}/${proto}?`);
+  if (!ok) return;
   appendLog("info", `${t("escudo.deleting_mapping")}: ${port}/${proto}...`);
   try {
     const msg = await invoke<string>("upnp_delete_port_mapping", { externalPort: Number(port), protocol: proto });
