@@ -5,7 +5,7 @@ import { isLocalHost } from "../utils/net";
 import { t, tf } from "../i18n";
 import { htmlEscape } from "../utils/format";
 import type { ArpCheck, BatteryHealth, BufferbloatResult, DiskHealth, HostsEntry, NetworkInfo, OsInfo, PingMonitorResult, PingResult, PostureCheck, SavedNetwork, SpeedResult, SpoolerStatus, StartupItem, SystemUptime, WifiInfo, WifiPassword, WifiScan, WolResult } from "../types";
-import { $, getCached, setCache, deduped, ui } from "./dom";
+import { $, clearCached, getCached, setCache, deduped, ui } from "./dom";
 import { appendLog } from "./console";
 import { showToast } from "./toasts";
 import { showProgress, hideProgress, setBtnBusy } from "./feedback";
@@ -774,6 +774,29 @@ export async function showSavedWifiNetworks(): Promise<void> {
     box.append(cardRow(t("row.error"), String(e)));
   } finally {
     hideProgress();
+  }
+}
+
+/** Conecta a una red GUARDADA por SSID (el backend valida y ejecuta
+ * netsh/nmcli). El usuario copia el SSID de la card de arriba o lo escribe. */
+export async function connectToSavedNetwork(): Promise<void> {
+  const input = $("#in-saved-connect") as HTMLInputElement;
+  const ssid = input.value.trim();
+  if (!ssid) {
+    showToast("warn", t("log.needs_proc"));
+    return;
+  }
+  setBtnBusy($("#btn-saved-connect") as HTMLButtonElement, true);
+  try {
+    await invoke("connect_saved_network", { ssid });
+    appendLog("success", tf("savedwifi.connecting", { ssid }));
+    showToast("success", tf("savedwifi.connecting", { ssid }));
+    // El estado de conexion cambia: invalido el cache para que el proximo
+    // listado traiga el estado real.
+    clearCached("savedwifi");
+  } catch (e) {
+    appendLog("error", String(e));
+    showToast("error", String(e));
   }
 }
 

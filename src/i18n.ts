@@ -310,6 +310,8 @@ export const STRINGS = {
   "empty.savedwifi": ['Haz clic en "Listar redes" para ver los perfiles', 'Click "List networks" to see profiles'],
   "savedwifi.unknown_sec": ["Sin datos de seguridad", "No security data"],
   "savedwifi.none": ["Sin redes guardadas", "No saved networks"],
+  "savedwifi.connecting": ["Conectando a", "Connecting to"],
+  "btn.saved_connect": ["Conectar", "Connect"],
   "toast.savedwifi_cached": ["Redes cargadas desde caché", "Networks loaded from cache"],
   "card.speed.title": ["Velocidad de internet", "Internet speed"],
   "card.speed.desc": [

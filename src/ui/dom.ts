@@ -71,6 +71,12 @@ export function setCache(key: string, data: unknown): void {
   diagCache.set(key, data);
 }
 
+/** Invalida una entrada del cache de diagnostico (p. ej. savedwifi tras un
+ *  connect: el proximo listado trae el estado real de conexion). */
+export function clearCached(key: string): void {
+  diagCache.delete(key);
+}
+
 export async function deduped<T>(key: string, fn: () => Promise<T>): Promise<T> {
   return dedupCalls<T>(key, fn);
 }
